@@ -8,12 +8,12 @@ Configurazione iniziale già pronta all'uso (personalizzabile nel launcher):
 - Lingua italiana, finestra senza bordi 1920x1080, massimo FPS consentito (input lag minimo).
 - Widescreen adattivo nativo (4:3, 16:9, 2K, 4K, 21:9 3440x1440, 32:9 3840x1080).
 - Pacchetto Texture, Font e HUD HD (4x) integrato e attivo automaticamente in OpenGL.
-- Distanza Visiva Infinita (Anti Pop-in) con profili più leggeri per PC datati.
+- Distanza Visiva Doppia (~2x originale PS1, massima) con profilo "Leggera" per PC datati.
 - Telecamera Terza Persona leggermente allontanata (+12%), personalizzabile dal launcher.
 - Comandi Menu Europei (X = Conferma nei menu/pausa, X = Acceleratore in gara).
 - Menu moderno in gioco con il tasto Esc (Riprendi / Torna al launcher / Esci).
 
 Su PC di generazione precedente (es. GPU 4 GB VRAM) puoi impostare la Risoluzione Interna
-a 2x/4x e la Distanza Visiva su "Estesa" o "Leggera" dalla pagina Mod e Impostazioni.
+a 2x/4x e la Distanza Visiva su "Leggera" dalla pagina Mod e Impostazioni.
 
 Conserva la cartella dei salvataggi (memory card) e settings.toml quando aggiorni l'app.

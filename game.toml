@@ -1,5 +1,5 @@
 # Ridge Racer Type 4 (Europe) - SCES-01706
-# Configured with native Widescreen (4:3..32:9), Extended Draw Distance, PGXP & high-clarity filtering.
+# Configured with native Widescreen (4:3..32:9), 2x Draw Distance, PGXP & high-clarity filtering.
 
 [game]
 name = "Ridge Racer Type 4 (Europe)"
@@ -53,15 +53,9 @@ idle_skip = true
 idle_skip_store_counters = true
 idle_skip_store_counter_sites = ["0x8008B2F4", "0x8008B33C"]
 
-[timing]
-guest_cycle_scale = 3
-guest_cycle_scale_batch = true
-guest_cycle_scale_gated = true
-
 [video]
 renderer = "opengl"
-render_thread = true
-offer_render_pipeline = true
+render_thread = false
 window_width = 1920
 aspect_ratio = "4:3"
 vsync = "immediate"

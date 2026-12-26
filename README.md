@@ -15,19 +15,19 @@ Ricompilazione statica nativa per PC basata su `psxrecomp`, preconfigurata per u
 
 - **Widescreen adattivo nativo (4:3 – 32:9)** senza stiramento (`Adatta allo schermo` di default; selezionabili anche `16:9`, `21:9`, `32:9` e `4:3`).
 - **Pacchetto Texture, Font e HUD HD 4× integrato**: 651 texture e font/HUD ricostruiti in 4× con anti-bleeding RGB e ricostruzione netta dei contorni per ridurre al minimo la sfocatura e le scalettature.
-- **Distanza Visiva Infinita (Anti Pop-in)**: espande i chunk PVS visibili e alza il taglio LOD sugli edifici lontani (`Infinita`, `Estesa` o `Leggera`).
+- **Distanza Visiva Doppia (~2× originale PS1, massima)**: espande i chunk PVS visibili frontali (`max 72`, raggio `6`, cutoff LOD `12000`) per ridurre il pop-in restando pienamente stabile (`Doppia` o `Leggera`).
 - **Telecamera Terza Persona regolabile**: allontanata leggermente di default (`+12%`, con opzioni `+22%`, `-10%` e `Originale PS1`) senza toccare la visuale in prima persona.
 - **Comandi Menu Europei**: `X` conferma e `Cerchio` torna indietro in tutti i menu e nella pausa in gara, mantenendo **`X` = Acceleratore** durante la guida attiva.
 - **Menu di gioco moderno (`Esc`)**: premi `Esc` in qualsiasi momento per riprendere, tornare al launcher o uscire senza usare `Alt+F4`.
 - **Chiarezza HUD e PGXP**: post-processing `FXAA` disattivato di default per testi ultra-nitidi, filtro `xBR`, `mipmap` + anisotropico `8x`, `dithering` fine, `texture_window_batching` attivo e supporto nativo `neGcon` / `JogCon`.
-- **Ottimizzazione prestazioni v0.1.1**: `render_thread = true` di default (OpenGL e texture HD su secondo core CPU), `idle_skip` verificato sul loop `VSync` di `SCES_017.06`, cache O(1) con espansione frontale PVS e `guest_cycle_scale = 3` (gated sulla mod Distanza Visiva) per mantenere 50 FPS fissi anche con orizzonte esteso/infinito.
+- **Ottimizzazione e stabilità v0.1.2**: `idle_skip` verificato sul loop `VSync` di `SCES_017.06`, cache O(1) per l'espansione frontale PVS (~2× originale come valore massimo), rimosso `guest_cycle_scale` (causava schermo nero all'avvio) e `render_thread = false` (risolve il blocco in chiusura su OpenGL Windows).
 
 ## Consigli per PC di generazione precedente
 
 Le impostazioni predefinite sono già pensate per girare fluidamente anche su CPU di 3ª generazione (`i5/i7`) e GPU da **4 GB VRAM** (es. GTX 970 / RX 470):
 
-- Se noti cali di frame in 4K/ultrawide, nel launcher imposta **Estensione Orizzonte** su *Estesa - Bilanciata* (o *Leggera*) e **Risoluzione Interna** su `4x` o `2x`.
-- Su GPU più recenti puoi salire a `8x` o `Auto` mantenendo `Distanza Visiva: Infinita`.
+- Se noti cali di frame in 4K/ultrawide, nel launcher imposta **Estensione Orizzonte** su *Leggera* e **Risoluzione Interna** su `4x` o `2x`.
+- Su GPU più recenti puoi salire a `8x` o `Auto` mantenendo `Distanza Visiva: Doppia (~2x Originale)`.
 
 ## Compilazione da sorgente
 
