@@ -20,7 +20,7 @@ Ricompilazione statica nativa per PC basata su `psxrecomp`, preconfigurata per u
 - **Comandi Menu Europei**: `X` conferma e `Cerchio` torna indietro in tutti i menu e nella pausa in gara, mantenendo **`X` = Acceleratore** durante la guida attiva.
 - **Menu di gioco moderno (`Esc`)**: premi `Esc` in qualsiasi momento per riprendere, tornare al launcher o uscire senza usare `Alt+F4`.
 - **Chiarezza HUD e PGXP**: post-processing `FXAA` disattivato di default per testi ultra-nitidi, filtro `xBR`, `mipmap` + anisotropico `8x`, `dithering` fine, `texture_window_batching` attivo e supporto nativo `neGcon` / `JogCon`.
-- **Ottimizzazione e stabilità v0.1.3**: compilazione statica AOT nativa di tutti i 9 overlay front-end/menu/FMV estratti da `R4.BIN` (`0x80114878`), pacchetto texture HD 4× senza ritagli sovrapposti né parziali sulle scocche auto (elimina il calo a 3 FPS pre-gara e i cali vicino all'IA), `idle_skip` verificato sul loop `VSync` di `SCES_017.06`, cache O(1) per l'espansione frontale PVS (~2× originale come valore massimo) e `render_thread = false` su OpenGL Windows.
+- **Ottimizzazione e stabilità v0.1.4**: piena velocità anche in **2 Giocatori Split-Screen** grazie al clock CPU virtuale dinamico `3×` (~101,6 MHz, `guest_cycle_scale = 3` **attivo solo in gara**) e cache PVS multi-viewport a **4 slot LRU** con bilanciamento automatico (`56` chunk per finestra in 2P, `72` in 1P). Include compilazione statica AOT nativa dei 9 overlay `R4.BIN` (`0x80114878`), pacchetto HD 4× zero-thrash, `idle_skip` verificato su `SCES_017.06` e `render_thread = false` su OpenGL Windows.
 
 ## Consigli per PC di generazione precedente
 

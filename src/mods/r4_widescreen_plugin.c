@@ -200,6 +200,16 @@ static void r4_widescreen_activate(void) {
     }
 }
 
+/* ---- Shared Race State Globals (SCES_017.06) ----------------------------- */
+/* Race struct at 0x800AC650:
+ *   +136 (0x800AC6D8): active race frame clock (stops when paused / in menus)
+ *   +144 (0x800AC6E0): pause flag (0 = active driving, 1 = Start pause menu)
+ *   +1224 (0x800ACB18): replay/demo flag (0 = player control, != 0 = replay)
+ */
+#define R4_ADDR_RACE_CLOCK 0x800AC6D8u
+#define R4_ADDR_PAUSE_FLAG 0x800AC6E0u
+#define R4_ADDR_REPLAY_FLAG 0x800ACB18u
+
 /* ---- 2. 2x Original Draw Distance (Anti Pop-in) -------------------------- */
 /* SCES_017.06 PVS & chunk geometry globals:
  *   0x8010E290: visible chunk count + 255 pointers at 0x8010E294..0x8010E68C
@@ -219,20 +229,44 @@ static void r4_widescreen_activate(void) {
 
 static int s_dd_level = 1; /* 0 = clamp_only, 1 = double (~2x original max) */
 
-/* Cached forward-expanded PVS list (avoids O(N^2) work every frame). */
-static uint32_t s_cached_cur_pvs = 0u;
-static uint32_t s_cached_chunk_base = 0u;
-static uint32_t s_cached_num_cells = 0u;
-static int s_cached_dd_level = -1;
-static uint32_t s_cached_count = 0u;
-static uint32_t s_cached_ptrs[R4_MAX_VIS_CHUNKS];
+/* 4-slot LRU multi-viewport PVS cache (prevents P1/P2 thrashing in 2P split-screen). */
+#define R4_PVS_CACHE_SLOTS 4
+typedef struct R4PvsCacheSlot {
+    uint32_t cur_pvs;
+    uint32_t chunk_base;
+    uint32_t num_cells;
+    int dd_level;
+    int split_screen;
+    uint32_t last_use;
+    uint32_t count;
+    uint32_t ptrs[R4_MAX_VIS_CHUNKS];
+} R4PvsCacheSlot;
+
+static R4PvsCacheSlot s_pvs_cache[R4_PVS_CACHE_SLOTS];
+static uint32_t s_pvs_cache_clock = 0u;
+static uint32_t s_dd_last_race_clk = 0xFFFFFFFFu;
+static uint32_t s_dd_views_in_clk = 0u;
+static int s_dd_is_split_screen = 0;
+static int s_gcs_gate_open = 0;
+static uint32_t s_active_race_streak = 0u;
+
+static void r4_set_gcs_gate(int open) {
+    int want = open ? 1 : 0;
+    if (s_gcs_gate_open != want) {
+        s_gcs_gate_open = want;
+        psx_mod_set_guest_cycle_scale_gate(want);
+    }
+}
 
 static void r4_dd_reset(void) {
-    s_cached_cur_pvs = 0u;
-    s_cached_chunk_base = 0u;
-    s_cached_num_cells = 0u;
-    s_cached_dd_level = -1;
-    s_cached_count = 0u;
+    memset(s_pvs_cache, 0, sizeof(s_pvs_cache));
+    s_pvs_cache_clock = 0u;
+    s_dd_last_race_clk = 0xFFFFFFFFu;
+    s_dd_views_in_clk = 0u;
+    s_dd_is_split_screen = 0;
+    s_active_race_streak = 0u;
+    s_gcs_gate_open = 0;
+    psx_mod_set_guest_cycle_scale_gate(0);
 }
 
 static int r4_is_kseg0_ram(uint32_t addr) {
@@ -277,8 +311,24 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     int16_t lod_dist = (int16_t)psx_mod_read_half(R4_ADDR_LOD_CUTOFF);
     if (lod_dist < 0) return;
 
-    /* Raise distant building LOD cutoff (~2x original) so far geometry stays detailed and visible. */
-    psx_mod_write_half(R4_ADDR_LOD_CUTOFF, 12000u);
+    /* Detect 2-player split-screen (>= 2 camera passes per race clock tick). */
+    uint32_t race_clk = psx_mod_read_word(R4_ADDR_RACE_CLOCK);
+    if (race_clk != s_dd_last_race_clk) {
+        if (s_dd_last_race_clk != 0xFFFFFFFFu) {
+            s_dd_is_split_screen = (s_dd_views_in_clk >= 2u) ? 1 : 0;
+        }
+        s_dd_last_race_clk = race_clk;
+        s_dd_views_in_clk = 1u;
+    } else {
+        ++s_dd_views_in_clk;
+        if (s_dd_views_in_clk >= 2u) {
+            s_dd_is_split_screen = 1;
+        }
+    }
+
+    /* Raise distant building LOD cutoff (~2x original in 1P, balanced in 2P split-screen). */
+    psx_mod_write_half(R4_ADDR_LOD_CUTOFF,
+                       (uint16_t)(s_dd_is_split_screen ? 10000u : 12000u));
 
     uint32_t list_addr = cpu->gpr[5];
     if ((list_addr & 0x1FFFFFFFu) != R4_VIS_LIST_PHYS) return;
@@ -294,23 +344,29 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     if (num_cells == 0u || num_cells > 1024u) return;
     if (!r4_is_kseg0_ram(pvs_table) || !r4_is_kseg0_ram(chunk_base)) return;
 
-    /* Fast path: reuse cached list when camera cell/octant & track are unchanged (~95% of frames). */
-    if (cur_pvs != 0u &&
-        cur_pvs == s_cached_cur_pvs &&
-        chunk_base == s_cached_chunk_base &&
-        num_cells == s_cached_num_cells &&
-        s_dd_level == s_cached_dd_level &&
-        s_cached_count > 0u) {
-        if (s_cached_count > count) {
-            for (uint32_t i = 0u; i < s_cached_count; ++i) {
-                psx_mod_write_word(list_addr + 4u * (i + 1u), s_cached_ptrs[i]);
+    /* Fast path: check 4-slot LRU PVS cache (keeps P1 and P2 cached simultaneously). */
+    if (cur_pvs != 0u) {
+        for (int s = 0; s < R4_PVS_CACHE_SLOTS; ++s) {
+            R4PvsCacheSlot *slot = &s_pvs_cache[s];
+            if (slot->count > 0u &&
+                slot->cur_pvs == cur_pvs &&
+                slot->chunk_base == chunk_base &&
+                slot->num_cells == num_cells &&
+                slot->dd_level == s_dd_level &&
+                slot->split_screen == s_dd_is_split_screen) {
+                slot->last_use = ++s_pvs_cache_clock;
+                if (slot->count > count) {
+                    for (uint32_t i = 0u; i < slot->count; ++i) {
+                        psx_mod_write_word(list_addr + 4u * (i + 1u), slot->ptrs[i]);
+                    }
+                    psx_mod_write_word(list_addr, slot->count);
+                }
+                return;
             }
-            psx_mod_write_word(list_addr, s_cached_count);
         }
-        return;
     }
 
-    uint32_t max_chunks = 72u;
+    uint32_t max_chunks = s_dd_is_split_screen ? 56u : 72u;
     if (count > max_chunks) {
         /* Keep game's native list as-is if already larger than target cap. */
         return;
@@ -349,7 +405,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_radius = 6u;
+    uint32_t max_radius = s_dd_is_split_screen ? 5u : 6u;
     /* Forward cone octants {0, +1, -1} (covers full 32:9 view & wide curves at ~2x original depth). */
     static const int8_t kPass0Octs[3] = {0, 1, -1};
 
@@ -393,17 +449,32 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
+    int victim = 0;
+    uint32_t oldest_use = 0xFFFFFFFFu;
+    for (int s = 0; s < R4_PVS_CACHE_SLOTS; ++s) {
+        if (s_pvs_cache[s].count == 0u) {
+            victim = s;
+            break;
+        }
+        if (s_pvs_cache[s].last_use < oldest_use) {
+            oldest_use = s_pvs_cache[s].last_use;
+            victim = s;
+        }
+    }
+    R4PvsCacheSlot *dst = &s_pvs_cache[victim];
     for (uint32_t i = 0u; i < count; ++i) {
-        s_cached_ptrs[i] = out_ptrs[i];
+        dst->ptrs[i] = out_ptrs[i];
         psx_mod_write_word(list_addr + 4u * (i + 1u), out_ptrs[i]);
     }
     psx_mod_write_word(list_addr, count);
 
-    s_cached_cur_pvs = cur_pvs;
-    s_cached_chunk_base = chunk_base;
-    s_cached_num_cells = num_cells;
-    s_cached_dd_level = s_dd_level;
-    s_cached_count = count;
+    dst->cur_pvs = cur_pvs;
+    dst->chunk_base = chunk_base;
+    dst->num_cells = num_cells;
+    dst->dd_level = s_dd_level;
+    dst->split_screen = s_dd_is_split_screen;
+    dst->last_use = ++s_pvs_cache_clock;
+    dst->count = count;
 }
 
 /* ---- 3. Adjustable 3rd-Person Chase Camera Distance ---------------------- */
@@ -463,15 +534,6 @@ static void r4_on_chase_cam_z(struct CPUState *cpu, uint32_t address) {
 }
 
 /* ---- 4. European Menu Controls (X = Confirm, Circle = Cancel) ------------ */
-/* Race struct at 0x800AC650:
- *   +136 (0x800AC6D8): active race frame clock (stops when paused / in menus)
- *   +144 (0x800AC6E0): pause flag (0 = active driving, 1 = Start pause menu)
- *   +1224 (0x800ACB18): replay/demo flag (0 = player control, != 0 = replay)
- */
-#define R4_ADDR_RACE_CLOCK 0x800AC6D8u
-#define R4_ADDR_PAUSE_FLAG 0x800AC6E0u
-#define R4_ADDR_REPLAY_FLAG 0x800ACB18u
-
 static uint32_t s_vblank_tick = 0;
 static uint32_t s_last_driving_tick = 0;
 static uint32_t s_prev_race_clock = 0;
@@ -484,6 +546,20 @@ static void r4_on_vblank(void) {
         s_prev_race_clock = race_clock;
         s_last_driving_tick = s_vblank_tick;
         s_driving_seen = 1;
+    }
+
+    uint32_t paused = psx_mod_read_word(R4_ADDR_PAUSE_FLAG);
+    if (s_dd_level > 0 &&
+        s_driving_seen &&
+        (uint32_t)(s_vblank_tick - s_last_driving_tick) <= 2u &&
+        paused == 0u) {
+        if (s_active_race_streak < 100u) ++s_active_race_streak;
+        if (s_active_race_streak >= 4u) {
+            r4_set_gcs_gate(1);
+        }
+    } else {
+        s_active_race_streak = 0u;
+        r4_set_gcs_gate(0);
     }
 }
 
@@ -499,6 +575,9 @@ static void r4_eu_menus_reset(void) {
     s_vblank_tick = 0;
     s_last_driving_tick = 0;
     s_prev_race_clock = 0;
+    s_active_race_streak = 0u;
+    s_gcs_gate_open = 0;
+    psx_mod_set_guest_cycle_scale_gate(0);
 }
 
 static int r4_pad_transform(const PSXModPadFrame *frame, PSXModPadOutput *out) {
