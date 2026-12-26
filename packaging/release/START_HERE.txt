@@ -9,6 +9,7 @@ Configurazione iniziale già pronta all'uso (personalizzabile nel launcher):
 - Widescreen adattivo nativo (4:3, 16:9, 2K, 4K, 21:9 3440x1440, 32:9 3840x1080).
 - Pacchetto Texture, Font e HUD HD (4x) integrato e attivo automaticamente in OpenGL (zero-thrash).
 - Overlay menu/FMV/caricamento di R4.BIN precompilati staticamente in codice nativo (AOT).
+- Modalità 2 Giocatori Split-Screen potenziata (cache PVS a 4 slot + clock virtuale 3x attivo solo in gara).
 - Distanza Visiva Doppia (~2x originale PS1, massima) con profilo "Leggera" per PC datati.
 - Telecamera Terza Persona leggermente allontanata (+12%), personalizzabile dal launcher.
 - Comandi Menu Europei (X = Conferma nei menu/pausa, X = Acceleratore in gara).
