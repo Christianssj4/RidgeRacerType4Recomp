@@ -14,13 +14,13 @@ Ricompilazione statica nativa per PC basata su `psxrecomp`, preconfigurata per u
 ## Miglioramenti inclusi e preattivati
 
 - **Widescreen adattivo nativo (4:3 – 32:9)** senza stiramento (`Adatta allo schermo` di default; selezionabili anche `16:9`, `21:9`, `32:9` e `4:3`).
-- **Pacchetto Texture, Font e HUD HD 4× integrato**: 651 texture e font/HUD ricostruiti in 4× con anti-bleeding RGB e ricostruzione netta dei contorni per ridurre al minimo la sfocatura e le scalettature.
+- **Pacchetto Texture, Font e HUD HD 4× integrato (zero-thrash)**: texture, font e HUD ricostruiti in 4× con anti-bleeding RGB e ricostruzione netta dei contorni, ripulito dai ritagli parziali/sovrapposti per eliminare ogni scatto su griglia di partenza e traffico AI.
 - **Distanza Visiva Doppia (~2× originale PS1, massima)**: espande i chunk PVS visibili frontali (`max 72`, raggio `6`, cutoff LOD `12000`) per ridurre il pop-in restando pienamente stabile (`Doppia` o `Leggera`).
 - **Telecamera Terza Persona regolabile**: allontanata leggermente di default (`+12%`, con opzioni `+22%`, `-10%` e `Originale PS1`) senza toccare la visuale in prima persona.
 - **Comandi Menu Europei**: `X` conferma e `Cerchio` torna indietro in tutti i menu e nella pausa in gara, mantenendo **`X` = Acceleratore** durante la guida attiva.
 - **Menu di gioco moderno (`Esc`)**: premi `Esc` in qualsiasi momento per riprendere, tornare al launcher o uscire senza usare `Alt+F4`.
 - **Chiarezza HUD e PGXP**: post-processing `FXAA` disattivato di default per testi ultra-nitidi, filtro `xBR`, `mipmap` + anisotropico `8x`, `dithering` fine, `texture_window_batching` attivo e supporto nativo `neGcon` / `JogCon`.
-- **Ottimizzazione e stabilità v0.1.2**: `idle_skip` verificato sul loop `VSync` di `SCES_017.06`, cache O(1) per l'espansione frontale PVS (~2× originale come valore massimo), rimosso `guest_cycle_scale` (causava schermo nero all'avvio) e `render_thread = false` (risolve il blocco in chiusura su OpenGL Windows).
+- **Ottimizzazione e stabilità v0.1.3**: compilazione statica AOT nativa di tutti i 9 overlay front-end/menu/FMV estratti da `R4.BIN` (`0x80114878`), pacchetto texture HD 4× senza ritagli sovrapposti né parziali sulle scocche auto (elimina il calo a 3 FPS pre-gara e i cali vicino all'IA), `idle_skip` verificato sul loop `VSync` di `SCES_017.06`, cache O(1) per l'espansione frontale PVS (~2× originale come valore massimo) e `render_thread = false` su OpenGL Windows.
 
 ## Consigli per PC di generazione precedente
 

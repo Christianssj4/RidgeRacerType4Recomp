@@ -14,7 +14,8 @@ cmake_args = ["-DPSX_SDL_BACKEND=SDL3", "-DPSX_PGXP_VARIANT=OFF", "-DRECOMP_UI_L
 selective_pgo = false
 
 [aot]
-mode = "none"
+mode = "static"
+profile = "aot/overlays.json"
 
 [overlay_toolchain]
 ship = false

@@ -5,6 +5,7 @@ icon = "assets/psxrecomp.ico"
 widescreen_mod = "sces-01706.enhancement.widescreen"
 
 [build]
+static_overlays = true
 hook_globs = ["src/mods/*.c"]
 memory_card_manager = true
 launcher_language = "it"
