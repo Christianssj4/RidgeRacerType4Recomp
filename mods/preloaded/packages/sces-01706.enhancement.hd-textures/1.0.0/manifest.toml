@@ -1,0 +1,47 @@
+format_version = 5
+id = "sces-01706.enhancement.hd-textures"
+version = "1.0.0"
+name = "Pacchetto Texture, Font e HUD HD (4x)"
+author = "Christianssj4"
+description = "Texture, scritte dei menu, contagiri e interfaccia HUD ricostruiti in alta definizione 4x, attivi automaticamente senza configurazione manuale."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCES-01706"
+
+[[feature]]
+id = "hd-textures"
+name = "Texture, Font e HUD in Alta Definizione (4x)"
+description = "Carica automaticamente il pacchetto HD 4x integrato (OpenGL). Puoi anche selezionare una cartella personalizzata o esportare nuove texture."
+group = "Visual"
+default_enabled = true
+
+[[resource]]
+feature = "hd-textures"
+id = "pack"
+label = "Cartella pacchetto texture HD"
+description = "Usa automaticamente il pacchetto HD 4x integrato, oppure scegli una cartella personalizzata con sottocartelle replacements e dumps."
+format = "directory"
+required = true
+default = "pack"
+
+[[option]]
+feature = "hd-textures"
+id = "replacements"
+label = "Carica texture HD 4x"
+description = "Mostra le texture e i testi ad alta definizione in OpenGL."
+type = "boolean"
+default = "true"
+
+[[option]]
+feature = "hd-textures"
+id = "dump"
+label = "Esporta texture originali (dump)"
+description = "Salva le texture originali incontrate durante il gioco nella sottocartella dumps di una cartella esterna selezionata."
+type = "boolean"
+default = "false"
+
+[[plugin]]
+feature = "hd-textures"
+id = "psx.hd-textures"

@@ -1,0 +1,130 @@
+format_version = 5
+id = "sces-01706.enhancement.widescreen"
+version = "1.0.0"
+name = "Widescreen e Miglioramenti R4"
+author = "Christianssj4"
+description = "Widescreen adattivo nativo (4:3, 16:9, 2K, 21:9 3440x1440, 32:9 3840x1080), distanza visiva infinita anti pop-in, telecamera terza persona regolabile e comandi menu europei."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCES-01706"
+
+[[feature]]
+id = "widescreen"
+name = "Widescreen"
+description = "Abilita il campo visivo widescreen nativo (non stirato). Adatta alla finestra segue automaticamente 4:3, 16:9, 2K, 21:9 e 32:9."
+group = "Display"
+default_enabled = true
+
+[[option]]
+feature = "widescreen"
+id = "aspect"
+label = "Formato"
+description = "Adatta allo schermo segue automaticamente 4:3, 16:9, 2K, 21:9 (3440x1440) e 32:9 (3840x1080)."
+group = "Display"
+type = "choice"
+default = "Fit"
+
+[[option.choice]]
+value = "Fit"
+label = "Adatta allo schermo (4:3 - 32:9)"
+
+[[option.choice]]
+value = "16:9"
+label = "16:9 (1080p / 2K / 4K)"
+
+[[option.choice]]
+value = "21:9"
+label = "21:9 (3440x1440)"
+
+[[option.choice]]
+value = "32:9"
+label = "32:9 (3840x1080)"
+
+[[option.choice]]
+value = "4:3"
+label = "4:3 (Originale)"
+
+[[plugin]]
+feature = "widescreen"
+id = "sces-01706.widescreen"
+
+[[feature]]
+id = "draw-distance"
+name = "Distanza Visiva (Anti Pop-in)"
+description = "Espande i chunk visibili della pista e rimuove il taglio LOD sugli edifici lontani per eliminare il pop-in."
+group = "Display"
+default_enabled = true
+
+[[option]]
+feature = "draw-distance"
+id = "level"
+label = "Estensione Orizzonte"
+description = "Scegli tra distanza infinita su tutta la pista o profili più leggeri per PC meno recenti."
+group = "Display"
+type = "choice"
+default = "infinite"
+
+[[option.choice]]
+value = "infinite"
+label = "Infinita - Tutta la pista (Zero Pop-in)"
+
+[[option.choice]]
+value = "extended"
+label = "Estesa - Bilanciata (PC meno recenti)"
+
+[[option.choice]]
+value = "clamp_only"
+label = "Leggera - Solo limite OT (PC molto datati)"
+
+[[plugin]]
+feature = "draw-distance"
+id = "sces-01706.draw-distance"
+
+[[feature]]
+id = "chase-camera"
+name = "Telecamera Terza Persona"
+description = "Regola la distanza della telecamera dietro l'auto nella sola visuale esterna in terza persona, lasciando invariata la prima persona."
+group = "Display"
+default_enabled = true
+
+[[option]]
+feature = "chase-camera"
+id = "distance"
+label = "Distanza Visuale Esterna"
+description = "Allontana o avvicina leggermente la telecamera esterna senza modificare la visuale abitacolo/paraurti."
+group = "Display"
+type = "choice"
+default = "far"
+
+[[option.choice]]
+value = "far"
+label = "Allontanata (+12% - Consigliata)"
+
+[[option.choice]]
+value = "wide"
+label = "Ampia (+22%)"
+
+[[option.choice]]
+value = "close"
+label = "Ravvicinata (-10%)"
+
+[[option.choice]]
+value = "original"
+label = "Originale PS1"
+
+[[plugin]]
+feature = "chase-camera"
+id = "sces-01706.chase-camera"
+
+[[feature]]
+id = "eu-menus"
+name = "Comandi Menu Europei (X = Conferma)"
+description = "Scambia X e Cerchio nei menu (inclusa la pausa in gara) così X conferma e Cerchio torna indietro, lasciando X come acceleratore durante la guida."
+group = "Controls"
+default_enabled = true
+
+[[plugin]]
+feature = "eu-menus"
+id = "sces-01706.eu-menus"

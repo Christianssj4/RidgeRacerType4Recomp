@@ -1,0 +1,4 @@
+ReplacementScaleLinearFilter: true
+ConvertCopiesToWrites: true
+MaxHashCacheEntries: 1024
+MaxReplacementCacheVRAMUsage: 64
