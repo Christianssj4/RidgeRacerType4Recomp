@@ -20,6 +20,7 @@ Ricompilazione statica nativa per PC basata su `psxrecomp`, preconfigurata per u
 - **Comandi Menu Europei**: `X` conferma e `Cerchio` torna indietro in tutti i menu e nella pausa in gara, mantenendo **`X` = Acceleratore** durante la guida attiva.
 - **Menu di gioco moderno (`Esc`)**: premi `Esc` in qualsiasi momento per riprendere, tornare al launcher o uscire senza usare `Alt+F4`.
 - **Chiarezza HUD e PGXP**: post-processing `FXAA` disattivato di default per testi ultra-nitidi, filtro `xBR`, `mipmap` + anisotropico `8x`, `dithering` fine, `texture_window_batching` attivo e supporto nativo `neGcon` / `JogCon`.
+- **Ottimizzazione prestazioni v0.1.1**: `render_thread = true` di default (OpenGL e texture HD su secondo core CPU), `idle_skip` verificato sul loop `VSync` di `SCES_017.06`, cache O(1) con espansione frontale PVS e `guest_cycle_scale = 3` (gated sulla mod Distanza Visiva) per mantenere 50 FPS fissi anche con orizzonte esteso/infinito.
 
 ## Consigli per PC di generazione precedente
 

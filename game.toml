@@ -49,9 +49,19 @@ language = "it"
 window_title = "Ridge Racer Type 4 (Europe) Recompiled"
 memcard_dir = "saves"
 overlay_cache = true
+idle_skip = true
+idle_skip_store_counters = true
+idle_skip_store_counter_sites = ["0x8008B2F4", "0x8008B33C"]
+
+[timing]
+guest_cycle_scale = 3
+guest_cycle_scale_batch = true
+guest_cycle_scale_gated = true
 
 [video]
 renderer = "opengl"
+render_thread = true
+offer_render_pipeline = true
 window_width = 1920
 aspect_ratio = "4:3"
 vsync = "immediate"
