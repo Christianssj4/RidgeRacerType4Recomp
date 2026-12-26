@@ -1,0 +1,8 @@
+Ridge Racer Type 4 (Europe) [SCES-01706] - Bundled Assets Notice
+
+- assets/psxrecomp.png and assets/psxrecomp.ico: derived launcher/application icon
+  from the original release cover art (libretro-thumbnails), used to identify the title.
+- mods/bundled/sces-01706.enhancement.hd-textures/1.0.0/pack/replacements/*.png:
+  4x upscaled texture, font and HUD replacement assets generated locally from game dumps
+  via tools/generate_hd_pack.py for this private port.
+No license is claimed over original game artwork or cover art.
