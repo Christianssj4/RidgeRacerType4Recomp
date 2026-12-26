@@ -10,13 +10,22 @@ hashed texture pack alpha rules (docs/HASHED_TEXTURE_FORMAT.md):
 """
 from __future__ import annotations
 
+import argparse
+import collections
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter
+
+HASHED_NAME_RE = re.compile(
+    r"^(texupload|texpage)-(P4|P8|STP4|STP8)-([0-9A-F]{16})-([0-9A-F]{16})-"
+    r"(\d+)x(\d+)-(\d+)-(\d+)-(\d+)x(\d+)-P(\d+)-(\d+)\.png$",
+    re.I,
+)
 
 DUMPS_DIR = Path(
     r"F:\Users\Public\RecompDev\RidgeRacerType4\build\release\mods\texture-packs\SCES-01706\dumps"
@@ -233,15 +242,214 @@ def process_image(src: Path, dst: Path) -> str:
     return category
 
 
+def _parse_hashed_name(name: str) -> dict | None:
+    m = HASHED_NAME_RE.match(name)
+    if not m:
+        return None
+    kind, mode, sh, ph, sw, sh_h, ox, oy, w, h, pmin, pmax = m.groups()
+    mode_u = mode.upper()
+    ppw = 4 if "4" in mode_u else 2
+    sw_i = int(sw)
+    sh_i = int(sh_h)
+    ox_i = int(ox)
+    oy_i = int(oy)
+    w_i = int(w)
+    h_i = int(h)
+    full_w = sw_i * ppw
+    full_h = sh_i
+    return {
+        "name": name,
+        "kind": kind.lower(),
+        "mode": mode_u,
+        "ppw": ppw,
+        "sh": sh.upper(),
+        "ph": ph.upper(),
+        "sw": sw_i,
+        "sh_h": sh_i,
+        "ox": ox_i,
+        "oy": oy_i,
+        "w": w_i,
+        "h": h_i,
+        "pmin": int(pmin),
+        "pmax": int(pmax),
+        "full_w": full_w,
+        "full_h": full_h,
+        "is_full": (ox_i == 0 and oy_i == 0 and w_i == full_w and h_i == full_h),
+    }
+
+
+def _overlapping_dumps_match(a: dict, b: dict, ref_dir: Path) -> bool:
+    """Return True if the overlapping region of two original dumps has identical RGBA bytes."""
+    x0 = max(a["ox"], b["ox"])
+    y0 = max(a["oy"], b["oy"])
+    x1 = min(a["ox"] + a["w"], b["ox"] + b["w"])
+    y1 = min(a["oy"] + a["h"], b["oy"] + b["h"])
+    if x1 <= x0 or y1 <= y0:
+        return False
+    pa = ref_dir / a["name"]
+    pb = ref_dir / b["name"]
+    if not pa.is_file() or not pb.is_file():
+        return False
+    with Image.open(pa) as ia, Image.open(pb) as ib:
+        ra = np.asarray(ia.convert("RGBA"), dtype=np.uint8)
+        rb = np.asarray(ib.convert("RGBA"), dtype=np.uint8)
+    ca = ra[y0 - a["oy"]:y1 - a["oy"], x0 - a["ox"]:x1 - a["ox"]]
+    cb = rb[y0 - b["oy"]:y1 - b["oy"], x0 - b["ox"]:x1 - b["ox"]]
+    return ca.shape == cb.shape and bool(np.array_equal(ca, cb))
+
+
+def select_canonical_names(names: list[str], ref_dir: Path) -> tuple[set[str], dict[str, int]]:
+    """Filter overlapping crops, multi-palette 64x256 car-atlas partials, and Pmin-max prefix duplicates."""
+    parsed: list[dict] = []
+    unparsed: set[str] = set()
+    for name in sorted(names):
+        rec = _parse_hashed_name(name)
+        if rec is None:
+            unparsed.add(name)
+        else:
+            parsed.append(rec)
+
+    # Rule 1: Drop partial sub-crops on multi-palette 64x256 (256x256) 3D car body sheets.
+    palettes_by_src: dict[tuple, set[str]] = collections.defaultdict(set)
+    for rec in parsed:
+        src_key = (rec["kind"], rec["ppw"], rec["sh"], rec["sw"], rec["sh_h"])
+        palettes_by_src[src_key].add(rec["ph"])
+
+    rule1_kept: list[dict] = []
+    dropped_car_partials = 0
+    for rec in parsed:
+        src_key = (rec["kind"], rec["ppw"], rec["sh"], rec["sw"], rec["sh_h"])
+        if (
+            rec["full_w"] == 256
+            and rec["full_h"] == 256
+            and len(palettes_by_src[src_key]) >= 4
+            and not rec["is_full"]
+        ):
+            dropped_car_partials += 1
+            continue
+        rule1_kept.append(rec)
+
+    # Rule 2: Keep only 1 superset winner per (kind, ppw, sourceHash, paletteHash, sw, sh_h).
+    by_src_pal: dict[tuple, list[dict]] = collections.defaultdict(list)
+    for rec in rule1_kept:
+        key = (rec["kind"], rec["ppw"], rec["sh"], rec["ph"], rec["sw"], rec["sh_h"])
+        by_src_pal[key].append(rec)
+
+    rule2_winners: list[dict] = []
+    dropped_overlap_crops = 0
+    for recs in by_src_pal.values():
+        best = max(
+            recs,
+            key=lambda r: (
+                1 if r["is_full"] else 0,
+                r["w"] * r["h"],
+                -r["ox"],
+                -r["oy"],
+                1 if r["mode"].startswith("ST") else 0,
+                r["pmax"] - r["pmin"],
+            ),
+        )
+        rule2_winners.append(best)
+        dropped_overlap_crops += len(recs) - 1
+
+    # Rule 3: Eliminate (Pmin, Pmax) prefix collisions on the same (kind, ppw, sourceHash, sw, sh_h).
+    by_src: dict[tuple, list[dict]] = collections.defaultdict(list)
+    for rec in rule2_winners:
+        by_src[(rec["kind"], rec["ppw"], rec["sh"], rec["sw"], rec["sh_h"])].append(rec)
+
+    keep: set[str] = set(unparsed)
+    dropped_prefix_dups = 0
+    for recs in by_src.values():
+        # Prefer wider palette spans first so narrower prefix hashes are dropped when overlapping pixels match.
+        ordered = sorted(
+            recs,
+            key=lambda r: (
+                -(r["pmax"] - r["pmin"]),
+                -r["w"] * r["h"],
+                -(1 if r["is_full"] else 0),
+                r["name"],
+            ),
+        )
+        accepted: list[dict] = []
+        for cand in ordered:
+            is_dup = False
+            for prev in accepted:
+                if (prev["pmin"], prev["pmax"]) == (cand["pmin"], cand["pmax"]):
+                    continue
+                if _overlapping_dumps_match(prev, cand, ref_dir):
+                    is_dup = True
+                    break
+            if is_dup:
+                dropped_prefix_dups += 1
+            else:
+                accepted.append(cand)
+                keep.add(cand["name"])
+
+    stats = {
+        "input": len(names),
+        "dropped_car_partials": dropped_car_partials,
+        "dropped_overlap_crops": dropped_overlap_crops,
+        "dropped_prefix_dups": dropped_prefix_dups,
+        "kept": len(keep),
+    }
+    return keep, stats
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--prune-only",
+        action="store_true",
+        help="Prune MOD_REPL_DIR and LOCAL_REPL_DIR in place without re-encoding surviving PNGs.",
+    )
+    args = parser.parse_args()
+
+    if args.prune_only:
+        if not MOD_REPL_DIR.is_dir():
+            print(f"ERROR: replacement dir not found: {MOD_REPL_DIR}", file=sys.stderr)
+            return 1
+        mod_pngs = sorted(p.name for p in MOD_REPL_DIR.glob("*.png"))
+        keep, stats = select_canonical_names(mod_pngs, DUMPS_DIR)
+        removed_mod = 0
+        for p in sorted(MOD_REPL_DIR.glob("*.png")):
+            if p.name not in keep:
+                p.unlink()
+                removed_mod += 1
+        removed_local = 0
+        if LOCAL_REPL_DIR.is_dir():
+            for p in sorted(LOCAL_REPL_DIR.glob("*.png")):
+                if p.name not in keep:
+                    p.unlink()
+                    removed_local += 1
+        total_bytes = sum(p.stat().st_size for p in MOD_REPL_DIR.glob("*.png"))
+        print(
+            f"PRUNED: input={stats['input']} kept={stats['kept']} "
+            f"(dropped car_partials={stats['dropped_car_partials']}, "
+            f"overlap_crops={stats['dropped_overlap_crops']}, "
+            f"prefix_dups={stats['dropped_prefix_dups']}; "
+            f"removed mod={removed_mod} local={removed_local}; "
+            f"total={total_bytes / (1024 * 1024):.2f} MiB)"
+        )
+        return 0
+
     if not DUMPS_DIR.is_dir():
         print(f"ERROR: dumps dir not found: {DUMPS_DIR}", file=sys.stderr)
         return 1
 
-    dumps = sorted(DUMPS_DIR.glob("*.png"))
-    if not dumps:
+    all_dumps = sorted(DUMPS_DIR.glob("*.png"))
+    if not all_dumps:
         print(f"ERROR: no PNG dumps found in {DUMPS_DIR}", file=sys.stderr)
         return 1
+
+    keep, stats = select_canonical_names([p.name for p in all_dumps], DUMPS_DIR)
+    dumps = [p for p in all_dumps if p.name in keep]
+    print(
+        f"SELECTED: {stats['kept']}/{stats['input']} dumps "
+        f"(dropped car_partials={stats['dropped_car_partials']}, "
+        f"overlap_crops={stats['dropped_overlap_crops']}, "
+        f"prefix_dups={stats['dropped_prefix_dups']})",
+        flush=True,
+    )
 
     MOD_REPL_DIR.mkdir(parents=True, exist_ok=True)
     LOCAL_REPL_DIR.mkdir(parents=True, exist_ok=True)

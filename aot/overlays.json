@@ -1,0 +1,45 @@
+{
+  "schema": "psxrecomp AOT methods v1",
+  "game_id": "SCES-01706",
+  "static_output": "build/generated/game/overlays_static.c",
+  "disc_hashes": {
+    "md5": "72e32cf0f6984abbd1b9d037ececcdd1",
+    "sha1": "aec0cfd6223db62eeb65563f1958654d4c811e76"
+  },
+  "generic_exclude_files": [
+    {
+      "files": ["R4.BIN", "FILE.DAT", "R4.STR"],
+      "reason": "Executable overlays in R4.BIN at 0x80114878 are declared via fixed_address_extents; FILE.DAT and R4.STR contain non-executable data, XA audio, and MDEC streams."
+    }
+  ],
+  "strict_bounds": true,
+  "expected_records": 9,
+  "checks": [
+    {
+      "method": "words",
+      "file": "SCES_017.06",
+      "file_offset": "0x800",
+      "base": "0x80010000",
+      "values": {
+        "0x800102f0": "0x80114878"
+      }
+    }
+  ],
+  "images": [
+    {
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "extents": [
+        {"file": "R4.BIN", "address": "0x261c000", "size": "0x2000",  "load_addr": "0x80114878", "sha256": "66a273e0e979dc421ec521767a5f67f15bd299b7536f99dab8b272d62f169afc"},
+        {"file": "R4.BIN", "address": "0x261e000", "size": "0x3800",  "load_addr": "0x80114878", "sha256": "9b8622baced4c9554e44c9def7a29d3a7b979db05a317824d67a0fa655faaa05"},
+        {"file": "R4.BIN", "address": "0x2621800", "size": "0x4000",  "load_addr": "0x80114878", "sha256": "3359b2f5bd77bac456bf2e75d55fe748b851c0431fd1b9b23ab289179c61b2e3"},
+        {"file": "R4.BIN", "address": "0x2625800", "size": "0x13000", "load_addr": "0x80114878", "sha256": "f255cead26f9bc26d9dc393158c6b3187edf3e93c4a5bc744cf04cc0fb92b078"},
+        {"file": "R4.BIN", "address": "0x2638800", "size": "0x2800",  "load_addr": "0x80114878", "sha256": "0e6aef91bb93ea31deceb81d6510a958ddefd899d4511a895b78d81b47de7a78"},
+        {"file": "R4.BIN", "address": "0x263f000", "size": "0x5000",  "load_addr": "0x80114878", "sha256": "aaf6b30e17089fe49487f5aaa5dfce7421afb1915e17fbc74ef7553431fd58de"},
+        {"file": "R4.BIN", "address": "0x2644000", "size": "0x2800",  "load_addr": "0x80114878", "sha256": "06061a642c0974062bb1cff32d27c7ec044957972e8c2f4852127841a76c0e38"},
+        {"file": "R4.BIN", "address": "0x2646800", "size": "0x4800",  "load_addr": "0x80114878", "sha256": "4b206ed9dab3bd04c696da33986e1fad5ee3a1cc2dad51d97da231593098fa18"},
+        {"file": "R4.BIN", "address": "0x264b000", "size": "0x13800", "load_addr": "0x80114878", "sha256": "7a90ba9104848d825e1caef1d1cc9bb11b7b85c8c0fba3e2b12cd86207b395b1"}
+      ]
+    }
+  ]
+}
