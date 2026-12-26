@@ -1,0 +1,35 @@
+# Shared optimized release builder; run psxrecomp/tools/package_title_release.py --channel public.
+# Requires the title disc for generation and fresh private boot training.
+schema = 1
+
+[product]
+name = "Ridge_Racer_Type_4__Europe_"
+display_name = "Ridge Racer Type 4 (Europe)"
+exe_name = "Ridge_Racer_Type_4__Europe_"
+version_file = "VERSION"
+launcher_boxart = "launcher_assets/img/boxart.tga"
+
+[build]
+cmake_args = ["-DPSX_SDL_BACKEND=SDL3", "-DPSX_PGXP_VARIANT=OFF", "-DRECOMP_UI_LANGUAGE=it"]
+selective_pgo = false
+
+[aot]
+mode = "none"
+
+[overlay_toolchain]
+ship = false
+
+[payload]
+start_here = "packaging/release/START_HERE.txt"
+files = ["README.md"]
+
+[linux]
+desktop_file = "packaging/linux/Ridge_Racer_Type_4__Europe_.desktop"
+icon = "psxrecomp/assets/psxrecomp.png"
+payload_dir = "Ridge_Racer_Type_4__Europe_"
+env_prefix = "PSX_RIDGE_RACER_TYPE_4__EUROPE_"
+
+[diagnostics]
+game_id = "SCES-01706"
+package_id = "sces-01706.diagnostics"
+allow_hd_textures = true

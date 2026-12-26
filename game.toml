@@ -1,0 +1,344 @@
+# Ridge Racer Type 4 (Europe) - SCES-01706
+# Configured with native Widescreen (4:3..32:9), Extended Draw Distance, PGXP & high-clarity filtering.
+
+[game]
+name = "Ridge Racer Type 4 (Europe)"
+id = "SCES-01706"
+players = 2
+exe = "disc/SCES_017.06"
+disc = "disc/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue"
+load_address = "0x80010000"
+entry_pc = "0x8007D718"
+text_size = "0x0009C000"
+stack_base = "0x801FFFF0"
+
+# Digests are for data Track 01 (first BINARY FILE / TRACK 01).
+[prepare_disc]
+out_dir = "disc"
+bin_name = "Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).bin"
+cue_name = "Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue"
+boot_exe = "SCES_017.06"
+known_sizes = [629677440]
+known_md5 = [
+  "72e32cf0f6984abbd1b9d037ececcdd1",
+]
+known_sha1 = [
+  "aec0cfd6223db62eeb65563f1958654d4c811e76",
+]
+known_crc32 = [
+  "517c8b8d",
+]
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "build/generated/game"
+strict = true
+mod_function_entry_funcs = [
+  "0x800452CC",
+  "0x80033BE4",
+  "0x80060C70",
+]
+mod_instruction_sites = [
+  "0x80033EB4",
+]
+
+[localization]
+language = "it"
+
+[runtime]
+window_title = "Ridge Racer Type 4 (Europe) Recompiled"
+memcard_dir = "saves"
+overlay_cache = true
+
+[video]
+renderer = "opengl"
+window_width = 1920
+aspect_ratio = "4:3"
+vsync = "immediate"
+low_latency_input = true
+internal_resolution = "auto"
+match_display_max_lines = 2160
+dynamic_resolution_min = "2x"
+texture_filtering = "xbr"
+texture_lod = "mipmap"
+anisotropic_filtering = 8
+dithering = "fine"
+antialiasing_mode = "off"
+fmv_filter = "bicubic"
+fmv_chroma_smoothing = true
+geometry_correction = true
+perspective_texturing = true
+texture_window_batching = true
+
+[widescreen]
+gte_game_mode = true
+hud_sprt_squash = true
+auto_ui_squash = true
+auto_ui_anchor = "edges"
+auto_ui_size = "proportional"
+clear_reveal = true
+
+[widescreen.cull]
+auto_screen_x = true
+slti_sites = [
+  "0x80013F68", "0x80013F70", "0x80013F78", "0x80013F80", "0x80014294", "0x8001429C",
+  "0x800142A4", "0x800142AC", "0x800146E4", "0x800146EC", "0x800146F4", "0x800146FC",
+  "0x80015AC4", "0x80017420", "0x80017428", "0x80017430", "0x80017694", "0x800176A8",
+  "0x800176B0", "0x800176B8", "0x800176C0", "0x80017974", "0x80017988", "0x80017990",
+  "0x80017998", "0x800179A0", "0x80017BB8", "0x80017BC0", "0x80017BC8", "0x80018080",
+  "0x800180AC", "0x800180C0", "0x800180D4", "0x80018584", "0x80018598", "0x800185AC",
+  "0x800185C0", "0x80018B40", "0x80018B54", "0x80018B68", "0x80018B7C", "0x80018ED8",
+  "0x80018EEC", "0x80018F00", "0x80018F14", "0x800192D4", "0x800192E8", "0x800192FC",
+  "0x80019310", "0x8001A7D8", "0x8001A7E0", "0x8001A7E8", "0x8001A7F0", "0x8001AB18",
+  "0x8001AB20", "0x8001AB28", "0x8001AB30", "0x8001B1EC", "0x8001B1F4", "0x8001B1FC",
+  "0x8001B204",
+]
+bgez_sites = [
+  "0x80013F48", "0x80013F50", "0x80013F58", "0x80014274", "0x8001427C", "0x80014284",
+  "0x800146C4", "0x800146CC", "0x800146D4", "0x80015A84", "0x80015A8C", "0x80017408",
+  "0x80017410", "0x80017688", "0x80017690", "0x80017698", "0x80017968", "0x80017970",
+  "0x80017978", "0x80017BA0", "0x80017BA8", "0x8001807C", "0x8001808C", "0x80018544",
+  "0x80018554", "0x80018564", "0x80018B00", "0x80018B10", "0x80018B20", "0x80018E98",
+  "0x80018EA8", "0x80018EB8", "0x80019294", "0x800192A4", "0x800192B4", "0x8001A7B8",
+  "0x8001A7C0", "0x8001A7C8", "0x8001AAF8", "0x8001AB00", "0x8001AB08", "0x8001B1CC",
+  "0x8001B1D4", "0x8001B1DC",
+]
+bltz_sites = [
+  "0x80013F60", "0x8001428C", "0x800146DC", "0x80015A94", "0x80017418", "0x800176A0",
+  "0x80017980", "0x80017BB0", "0x8001809C", "0x80018574", "0x80018B30", "0x80018EC8",
+  "0x800192C4", "0x8001A7D0", "0x8001AB10", "0x8001B1E4",
+]
+
+[controller]
+default_mode = "digital"
+special_devices = ["negcon", "jogcon"]
+
+# Online mount gate: digests + track count + optional TOC fingerprint
+# (see docs/NETPLAY.md).
+[netplay]
+require_cue = true
+required_tracks = 1
+required_disc_fp = "67c3f74deb52d98f4197bcb550551db4da74f29338bdc397a44d7859798043ff"
+
+# Extended draw-distance OT clamps (far buildings/track segments clamped to farthest safe slot 447).
+[[draw_distance.clamp]]
+address  = "0x80014E9C"
+expected = "0x286201C0"
+reg      = 3
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80015010"
+expected = "0x28A201C0"
+reg      = 5
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800152B0"
+expected = "0x286201C0"
+reg      = 3
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80015664"
+expected = "0x294201C0"
+reg      = 10
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80015870"
+expected = "0x286201C0"
+reg      = 3
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80015D88"
+expected = "0x288201C0"
+reg      = 4
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8001835C"
+expected = "0x288201C0"
+reg      = 4
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8001891C"
+expected = "0x288201C0"
+reg      = 4
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80018C28"
+expected = "0x28E201C0"
+reg      = 7
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80018FF0"
+expected = "0x292201C0"
+reg      = 9
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800193EC"
+expected = "0x288201C0"
+reg      = 4
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8001A690"
+expected = "0x2A0201C0"
+reg      = 16
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8001B084"
+expected = "0x296201C0"
+reg      = 11
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800582D0"
+expected = "0x24E2FFFF"
+reg      = 7
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8005F394"
+expected = "0x24E2FFFF"
+reg      = 7
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006079C"
+expected = "0x24EDFFFF"
+reg      = 7
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80060A00"
+expected = "0x24EDFFFF"
+reg      = 7
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80060F0C"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80061AC8"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006275C"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800631D8"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80063D10"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80064914"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800655F0"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800660A8"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80066CD4"
+expected = "0x2441FFFF"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800670DC"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80067C58"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800688A8"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x800697F0"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006A7CC"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006B290"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006BDF4"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006CA44"
+expected = "0x2C4A01C0"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x8006D8C8"
+expected = "0x2441FFFF"
+reg      = 2
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80071A6C"
+expected = "0x2462FFFF"
+reg      = 3
+max      = 447
+
+[[draw_distance.clamp]]
+address  = "0x80071CBC"
+expected = "0x2462FFFF"
+reg      = 3
+max      = 447
