@@ -3,7 +3,7 @@ id = "sces-01706.enhancement.widescreen"
 version = "1.0.0"
 name = "Widescreen e Miglioramenti R4"
 author = "Christianssj4"
-description = "Widescreen adattivo nativo (4:3, 16:9, 2K, 21:9 3440x1440, 32:9 3840x1080), distanza visiva infinita anti pop-in, telecamera terza persona regolabile e comandi menu europei."
+description = "Widescreen adattivo nativo (4:3, 16:9, 2K, 21:9 3440x1440, 32:9 3840x1080), distanza visiva raddoppiata (~2x originale) anti pop-in, telecamera terza persona regolabile e comandi menu europei."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -61,18 +61,14 @@ default_enabled = true
 feature = "draw-distance"
 id = "level"
 label = "Estensione Orizzonte"
-description = "Scegli tra distanza infinita su tutta la pista o profili più leggeri per PC meno recenti."
+description = "Imposta la distanza visiva fino al doppio rispetto alla PS1 originale (massima consigliata) oppure un profilo leggero per PC molto datati."
 group = "Display"
 type = "choice"
-default = "infinite"
+default = "double"
 
 [[option.choice]]
-value = "infinite"
-label = "Infinita - Tutta la pista (Zero Pop-in)"
-
-[[option.choice]]
-value = "extended"
-label = "Estesa - Bilanciata (PC meno recenti)"
+value = "double"
+label = "Doppia (~2x Originale - Massima consigliata)"
 
 [[option.choice]]
 value = "clamp_only"

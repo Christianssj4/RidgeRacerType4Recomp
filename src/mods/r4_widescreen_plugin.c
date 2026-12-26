@@ -59,7 +59,7 @@ static void r4_seed_default_settings_if_missing(void) {
         "window_width = 1920\n"
         "fast_boot = true\n"
         "fullscreen = 1\n"
-        "render_thread = true\n"
+        "render_thread = false\n"
         "present_thread = false\n"
         "frame_generation = false\n"
         "vsync = \"immediate\"\n"
@@ -200,7 +200,7 @@ static void r4_widescreen_activate(void) {
     }
 }
 
-/* ---- 2. Infinite / Full-Track Draw Distance (Anti Pop-in) ---------------- */
+/* ---- 2. 2x Original Draw Distance (Anti Pop-in) -------------------------- */
 /* SCES_017.06 PVS & chunk geometry globals:
  *   0x8010E290: visible chunk count + 255 pointers at 0x8010E294..0x8010E68C
  *   0x800F39A4: total track cells
@@ -217,7 +217,7 @@ static void r4_widescreen_activate(void) {
 #define R4_ADDR_CUR_PVS      0x800ADAD0u
 #define R4_ADDR_LOD_CUTOFF   0x1F80005Cu
 
-static int s_dd_level = 2; /* 0 = clamp_only, 1 = extended, 2 = infinite */
+static int s_dd_level = 1; /* 0 = clamp_only, 1 = double (~2x original max) */
 
 /* Cached forward-expanded PVS list (avoids O(N^2) work every frame). */
 static uint32_t s_cached_cur_pvs = 0u;
@@ -240,15 +240,15 @@ static int r4_is_kseg0_ram(uint32_t addr) {
 }
 
 static void r4_dd_apply_option(const char *val) {
-    if (!val || strcmp(val, "infinite") == 0) {
-        s_dd_level = 2;
-    } else if (strcmp(val, "extended") == 0) {
+    if (!val ||
+        strcmp(val, "double") == 0 ||
+        strcmp(val, "infinite") == 0 ||
+        strcmp(val, "extended") == 0) {
         s_dd_level = 1;
     } else {
         s_dd_level = 0;
     }
     r4_dd_reset();
-    psx_mod_set_guest_cycle_scale_gate(s_dd_level > 0 ? 1 : 0);
 }
 
 static int r4_dd_option_changed(const char *option_id, const char *value) {
@@ -263,7 +263,7 @@ static void r4_draw_distance_activate(void) {
     char level[32];
     if (!psx_mod_option_value(R4_WS_PKG, R4_DD_FEATURE, "level",
                               level, (uint32_t)sizeof(level))) {
-        strcpy(level, "infinite");
+        strcpy(level, "double");
     }
     r4_dd_apply_option(level);
     (void)psx_mod_set_draw_distance_clamp(1);
@@ -277,9 +277,8 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     int16_t lod_dist = (int16_t)psx_mod_read_half(R4_ADDR_LOD_CUTOFF);
     if (lod_dist < 0) return;
 
-    /* Raise distant building LOD cutoff so far geometry stays detailed and visible. */
-    psx_mod_write_half(R4_ADDR_LOD_CUTOFF,
-                       (uint16_t)(s_dd_level >= 2 ? 0x7FFFu : 14000u));
+    /* Raise distant building LOD cutoff (~2x original) so far geometry stays detailed and visible. */
+    psx_mod_write_half(R4_ADDR_LOD_CUTOFF, 12000u);
 
     uint32_t list_addr = cpu->gpr[5];
     if ((list_addr & 0x1FFFFFFFu) != R4_VIS_LIST_PHYS) return;
@@ -311,7 +310,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         return;
     }
 
-    uint32_t max_chunks = (s_dd_level >= 2) ? 224u : 96u;
+    uint32_t max_chunks = 72u;
     if (count > max_chunks) {
         /* Keep game's native list as-is if already larger than target cap. */
         return;
@@ -350,53 +349,45 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_radius = (s_dd_level >= 2) ? (num_cells / 2u + 1u) : 12u;
-    /* Pass 0: forward cone octants {0, +1, -1} (covers full 32:9 view & wide curves).
-     * Pass 1 (infinite only): wider side octants {+2, -2} if budget remains. */
+    uint32_t max_radius = 6u;
+    /* Forward cone octants {0, +1, -1} (covers full 32:9 view & wide curves at ~2x original depth). */
     static const int8_t kPass0Octs[3] = {0, 1, -1};
-    static const int8_t kPass1Octs[2] = {2, -2};
-    int num_passes = (s_dd_level >= 2) ? 2 : 1;
 
-    for (int pass = 0; pass < num_passes && count < max_chunks; ++pass) {
-        const int8_t *oct_list = (pass == 0) ? kPass0Octs : kPass1Octs;
-        int n_octs = (pass == 0) ? 3 : 2;
-
-        for (uint32_t d = 0u; d <= max_radius && count < max_chunks; ++d) {
-            uint32_t cells[2];
-            uint32_t n_cells = 1u;
-            cells[0] = (cur_cell + d) % num_cells;
-            if (d > 0u) {
-                uint32_t back = (cur_cell + num_cells - (d % num_cells)) % num_cells;
-                if (back != cells[0]) {
-                    cells[1] = back;
-                    n_cells = 2u;
-                }
+    for (uint32_t d = 0u; d <= max_radius && count < max_chunks; ++d) {
+        uint32_t cells[2];
+        uint32_t n_cells = 1u;
+        cells[0] = (cur_cell + d) % num_cells;
+        if (d > 0u) {
+            uint32_t back = (cur_cell + num_cells - (d % num_cells)) % num_cells;
+            if (back != cells[0]) {
+                cells[1] = back;
+                n_cells = 2u;
             }
+        }
 
-            for (uint32_t ci = 0u; ci < n_cells && count < max_chunks; ++ci) {
-                uint32_t cell = cells[ci];
-                for (int oi = 0; oi < n_octs && count < max_chunks; ++oi) {
-                    uint32_t oct = (cur_oct + (uint32_t)oct_list[oi]) & 7u;
-                    uint32_t pvs_entry = psx_mod_read_word(pvs_table + 4u * (cell * 8u + oct));
-                    if (!r4_is_kseg0_ram(pvs_entry)) continue;
+        for (uint32_t ci = 0u; ci < n_cells && count < max_chunks; ++ci) {
+            uint32_t cell = cells[ci];
+            for (int oi = 0; oi < 3 && count < max_chunks; ++oi) {
+                uint32_t oct = (cur_oct + (uint32_t)kPass0Octs[oi]) & 7u;
+                uint32_t pvs_entry = psx_mod_read_word(pvs_table + 4u * (cell * 8u + oct));
+                if (!r4_is_kseg0_ram(pvs_entry)) continue;
 
-                    uint32_t n = psx_mod_read_word(pvs_entry);
-                    if (n > R4_MAX_VIS_CHUNKS) continue;
+                uint32_t n = psx_mod_read_word(pvs_entry);
+                if (n > R4_MAX_VIS_CHUNKS) continue;
 
-                    for (uint32_t k = 0u; k < n && count < max_chunks; ++k) {
-                        uint16_t chunk_id = psx_mod_read_half(pvs_entry + 4u + 2u * k);
-                        if (chunk_id >= 512u) continue;
-                        uint32_t word_idx = chunk_id >> 5;
-                        uint32_t bit = 1u << (chunk_id & 31u);
-                        if (seen_bits[word_idx] & bit) continue;
+                for (uint32_t k = 0u; k < n && count < max_chunks; ++k) {
+                    uint16_t chunk_id = psx_mod_read_half(pvs_entry + 4u + 2u * k);
+                    if (chunk_id >= 512u) continue;
+                    uint32_t word_idx = chunk_id >> 5;
+                    uint32_t bit = 1u << (chunk_id & 31u);
+                    if (seen_bits[word_idx] & bit) continue;
 
-                        uint32_t chunk_ptr = chunk_base + (uint32_t)chunk_id * 80u;
-                        if (!r4_is_kseg0_ram(chunk_ptr)) continue;
+                    uint32_t chunk_ptr = chunk_base + (uint32_t)chunk_id * 80u;
+                    if (!r4_is_kseg0_ram(chunk_ptr)) continue;
 
-                        seen_bits[word_idx] |= bit;
-                        out_ptrs[count] = chunk_ptr;
-                        ++count;
-                    }
+                    seen_bits[word_idx] |= bit;
+                    out_ptrs[count] = chunk_ptr;
+                    ++count;
                 }
             }
         }
@@ -571,7 +562,7 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
     (void)psx_mod_register_activation_plugin(
         "sces-01706.widescreen", r4_widescreen_activate);
 
-    /* 2. Infinite / Full-Track Draw Distance */
+    /* 2. 2x Original Draw Distance */
     (void)psx_mod_register_activation_plugin(
         "sces-01706.draw-distance", r4_draw_distance_activate);
     (void)psx_mod_register_option_changed_plugin(
