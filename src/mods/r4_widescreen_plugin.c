@@ -248,7 +248,6 @@ static uint32_t s_dd_last_race_clk = 0xFFFFFFFFu;
 static uint32_t s_dd_views_in_clk = 0u;
 static int s_dd_is_split_screen = 0;
 static int s_gcs_gate_open = 0;
-static uint32_t s_active_race_streak = 0u;
 
 static void r4_set_gcs_gate(int open) {
     int want = open ? 1 : 0;
@@ -264,7 +263,6 @@ static void r4_dd_reset(void) {
     s_dd_last_race_clk = 0xFFFFFFFFu;
     s_dd_views_in_clk = 0u;
     s_dd_is_split_screen = 0;
-    s_active_race_streak = 0u;
     s_gcs_gate_open = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
 }
@@ -326,9 +324,13 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
+    /* Scope 2x guest cycle scale strictly to 2P split-screen chunk rendering
+     * (0x80060C70..0x80060D04). 1-Player stays 100% at faithful 1x clock. */
+    r4_set_gcs_gate(s_dd_is_split_screen ? 1 : 0);
+
     /* Raise distant building LOD cutoff (~2x original in 1P, balanced in 2P split-screen). */
     psx_mod_write_half(R4_ADDR_LOD_CUTOFF,
-                       (uint16_t)(s_dd_is_split_screen ? 10000u : 12000u));
+                       (uint16_t)(s_dd_is_split_screen ? 9500u : 12000u));
 
     uint32_t list_addr = cpu->gpr[5];
     if ((list_addr & 0x1FFFFFFFu) != R4_VIS_LIST_PHYS) return;
@@ -366,7 +368,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_chunks = s_dd_is_split_screen ? 56u : 72u;
+    uint32_t max_chunks = s_dd_is_split_screen ? 48u : 72u;
     if (count > max_chunks) {
         /* Keep game's native list as-is if already larger than target cap. */
         return;
@@ -405,7 +407,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_radius = s_dd_is_split_screen ? 5u : 6u;
+    uint32_t max_radius = s_dd_is_split_screen ? 4u : 6u;
     /* Forward cone octants {0, +1, -1} (covers full 32:9 view & wide curves at ~2x original depth). */
     static const int8_t kPass0Octs[3] = {0, 1, -1};
 
@@ -477,6 +479,12 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     dst->count = count;
 }
 
+static void r4_on_render_chunks_end(struct CPUState *cpu, uint32_t address) {
+    (void)cpu;
+    (void)address;
+    r4_set_gcs_gate(0);
+}
+
 /* ---- 3. Adjustable 3rd-Person Chase Camera Distance ---------------------- */
 /* SCES_017.06 UpdatePlayerCamera (0x80033BE4):
  *   - Branch 0x80033C1C..0x80033DA8: 1st-person view (untouched)
@@ -546,21 +554,14 @@ static void r4_on_vblank(void) {
         s_prev_race_clock = race_clock;
         s_last_driving_tick = s_vblank_tick;
         s_driving_seen = 1;
+    } else if (race_clock == 0u ||
+               (s_driving_seen && (uint32_t)(s_vblank_tick - s_last_driving_tick) > 16u)) {
+        s_dd_is_split_screen = 0;
+        s_dd_last_race_clk = 0xFFFFFFFFu;
+        s_dd_views_in_clk = 0u;
     }
-
-    uint32_t paused = psx_mod_read_word(R4_ADDR_PAUSE_FLAG);
-    if (s_dd_level > 0 &&
-        s_driving_seen &&
-        (uint32_t)(s_vblank_tick - s_last_driving_tick) <= 2u &&
-        paused == 0u) {
-        if (s_active_race_streak < 100u) ++s_active_race_streak;
-        if (s_active_race_streak >= 4u) {
-            r4_set_gcs_gate(1);
-        }
-    } else {
-        s_active_race_streak = 0u;
-        r4_set_gcs_gate(0);
-    }
+    /* Defensive reset: cycle-scale gate must never stay open outside 0x80060C70..0x80060D04. */
+    r4_set_gcs_gate(0);
 }
 
 static void r4_on_driving_tick(struct CPUState *cpu, uint32_t address) {
@@ -575,7 +576,6 @@ static void r4_eu_menus_reset(void) {
     s_vblank_tick = 0;
     s_last_driving_tick = 0;
     s_prev_race_clock = 0;
-    s_active_race_streak = 0u;
     s_gcs_gate_open = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
 }
@@ -648,6 +648,8 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
         "sces-01706.draw-distance", r4_dd_option_changed);
     (void)psx_mod_register_function_entry_plugin(
         "sces-01706.draw-distance", 0x80060C70u, r4_on_render_chunks);
+    (void)psx_mod_register_instruction_plugin(
+        "sces-01706.draw-distance", 0x80060D04u, 0x8C8A00D8u, r4_on_render_chunks_end);
     (void)psx_mod_register_session_reset_plugin(
         "sces-01706.draw-distance", r4_dd_reset);
     (void)psx_mod_register_savestate_plugin(
