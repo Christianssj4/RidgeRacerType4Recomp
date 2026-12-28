@@ -124,6 +124,11 @@ static bool WriteFileAtomicUtf8(const fs::path& p, const std::string& content) {
     return true;
 }
 
+static std::string ForwardSlashes(fs::path p) {
+    std::string s = WideToUtf8(p.lexically_normal().wstring());
+    for (char& ch : s) if (ch == '\\') ch = '/';
+    return s;
+}
 static std::string FormatLocalTimeHHMMSS() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
@@ -212,68 +217,115 @@ static std::string PrettyJson(const json11::Json& j, int indent = 0) {
 
 static void SyncSettingsToml(const json11::Json& cfg) {
     const bool native_pc = cfg["renderer"]["native_pc_renderer"].bool_value();
-    const bool uw_anchor = cfg["renderer"]["ultrawide_anchor"].bool_value();
+    const auto& sys = cfg["system"];
+    const int fullscreen = sys["fullscreen"].is_number() ? sys["fullscreen"].int_value() : 1;
+    const int win_w = sys["window_width"].is_number() ? sys["window_width"].int_value() : 1920;
+    const std::string vsync = sys["vsync"].is_string() ? sys["vsync"].string_value() : "immediate";
+    const std::string int_res = sys["internal_resolution"].is_string() ? sys["internal_resolution"].string_value() : "4x";
+    const std::string tex_filter = sys["texture_filtering"].is_string() ? sys["texture_filtering"].string_value() : "xbr";
+    const bool fast_boot = sys["fast_boot"].is_bool() ? sys["fast_boot"].bool_value() : true;
+    const int volume = sys["volume"].is_number() ? sys["volume"].int_value() : 100;
+    const std::string pad_mode = sys["pad_mode"].is_string() ? sys["pad_mode"].string_value() : "analog";
+    const int deadzone_pct = sys["deadzone_pct"].is_number() ? sys["deadzone_pct"].int_value() : 10;
+    const int deadzone_raw = (int)((deadzone_pct * 32767 + 50) / 100);
 
-    std::string text = ReadFileUtf8(g_app.settings_toml_path);
-    if (text.empty()) {
-        text =
-            "# psxrecomp - impostazioni Ridge Racer Type 4 (Europe) v0.2.0\n"
-            "settings_format = 2\n\n"
-            "[video]\n"
-            "renderer = \"opengl\"\n"
-            "window_width = 1920\n"
-            "fast_boot = true\n"
-            "fullscreen = 1\n"
-            "render_thread = false\n"
-            "present_thread = false\n"
-            "vsync = \"immediate\"\n"
-            "base_aspect = \"16:9\"\n"
-            "aspect_ratio = \"4:3\"\n"
-            "internal_resolution = \"4x\"\n"
-            "antialiasing_mode = \"off\"\n"
-            "texture_lod = \"mipmap\"\n"
-            "anisotropic_filtering = 8\n"
-            "texture_filtering = \"xbr\"\n"
-            "geometry_correction = true\n"
-            "perspective_texturing = true\n\n"
-            "[audio]\n"
-            "volume = 100\n\n"
-            "[localization]\n"
-            "language = \"it\"\n";
+    const std::string saves_dir = ForwardSlashes(g_app.exe_dir / L"saves");
+    const std::string card1 = ForwardSlashes(g_app.exe_dir / L"saves" / L"card1.mcd");
+    const std::string card2 = ForwardSlashes(g_app.exe_dir / L"saves" / L"card2.mcd");
+    std::string disc_fwd = g_app.disc_cue_path;
+    for (char& ch : disc_fwd) if (ch == '\\') ch = '/';
+
+    std::ostringstream os;
+    os << "# psxrecomp - impostazioni Ridge Racer Type 4 (Europe) v0.2.0\n"
+       << "settings_format = 2\n\n"
+       << "[video]\n"
+       << "renderer = \"opengl\"\n"
+       << "window_width = " << win_w << "\n"
+       << "fast_boot = " << (fast_boot ? "true" : "false") << "\n"
+       << "fullscreen = " << fullscreen << "\n"
+       << "render_thread = false\n"
+       << "present_thread = false\n"
+       << "frame_generation = false\n"
+       << "vsync = \"" << vsync << "\"\n"
+       << "frame_interpolation = false\n"
+       << "frame_interpolation_fps = 0\n"
+       << "base_aspect = \"16:9\"\n"
+       << "aspect_ratio = \"4:3\"\n"
+       << "internal_resolution = \"" << int_res << "\"\n"
+       << "antialiasing_mode = \"off\"\n"
+       << "bloom = 0\n"
+       << "post_shader = \"\"\n"
+       << "fmv_chroma_smoothing = true\n"
+       << "texture_lod = \"mipmap\"\n"
+       << "anisotropic_filtering = 8\n"
+       << "accurate_blending = true\n"
+       << "dithering = \"fine\"\n"
+       << "crt_filter = \"raw\"\n"
+       << "scanlines = false\n"
+       << "antialiasing = true\n"
+       << "texture_filtering = \"" << tex_filter << "\"\n"
+       << "fmv_filter = \"bicubic\"\n"
+       << "dynamic_resolution = false\n"
+       << "dynamic_resolution_min = \"2x\"\n"
+       << "supersample = 1\n"
+       << "geometry_correction = " << (native_pc ? "true" : "false") << "\n"
+       << "perspective_texturing = " << (native_pc ? "true" : "false") << "\n\n"
+       << "[audio]\n"
+       << "volume = " << volume << "\n\n"
+       << "[launcher]\n"
+       << "skip_launcher = false\n\n";
+    if (!disc_fwd.empty()) {
+        os << "[disc]\npath = \"" << disc_fwd << "\"\n\n";
     }
+    os << "[memcard]\n"
+       << "dir = \"" << saves_dir << "\"\n"
+       << "card1 = \"" << card1 << "\"\n"
+       << "card2 = \"" << card2 << "\"\n"
+       << "enable1 = true\n"
+       << "enable2 = true\n\n"
+       << "[controller]\n"
+       << "p1_mode = \"" << pad_mode << "\"\n"
+       << "p1_deadzone = " << deadzone_raw << "\n"
+       << "p2_mode = \"" << pad_mode << "\"\n"
+       << "p2_deadzone = " << deadzone_raw << "\n"
+       << "multitap = true\n"
+       << "multitap_analog = true\n"
+       << "deadzone = " << deadzone_raw << "\n\n"
+       << "[localization]\n"
+       << "language = \"it\"\n";
 
-    auto upsert_key = [&](const std::string& key, const std::string& val_literal) {
-        std::istringstream iss(text);
-        std::string line;
-        std::string out;
-        bool replaced = false;
-        while (std::getline(iss, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            std::string trimmed = line;
-            size_t first = trimmed.find_first_not_of(" \t");
-            if (first != std::string::npos) trimmed = trimmed.substr(first);
-            if (trimmed.rfind(key, 0) == 0) {
-                size_t after = key.size();
-                while (after < trimmed.size() && (trimmed[after] == ' ' || trimmed[after] == '\t')) ++after;
-                if (after < trimmed.size() && trimmed[after] == '=') {
-                    out += key + " = " + val_literal + "\n";
-                    replaced = true;
-                    continue;
-                }
-            }
-            out += line + "\n";
-        }
-        if (!replaced) {
-            out += key + " = " + val_literal + "\n";
-        }
-        text.swap(out);
-    };
+    (void)WriteFileAtomicUtf8(g_app.settings_toml_path, os.str());
+}
 
-    upsert_key("geometry_correction", native_pc ? "true" : "false");
-    upsert_key("perspective_texturing", native_pc ? "true" : "false");
-    upsert_key("base_aspect", uw_anchor ? "\"16:9\"" : "\"4:3\"");
+static void SyncModsStateToml(const json11::Json& cfg) {
+    const auto& sys = cfg["system"];
+    const bool hd_tex = sys["hd_textures"].is_bool() ? sys["hd_textures"].bool_value() : true;
+    const bool fps_osd = sys["fps_osd"].is_bool() ? sys["fps_osd"].bool_value() : false;
+    const std::string aspect = sys["aspect"].is_string() ? sys["aspect"].string_value() : "Fit";
+    const std::string draw_dist = sys["draw_distance"].is_string() ? sys["draw_distance"].string_value() : "double";
+    const std::string chase_cam = sys["chase_camera"].is_string() ? sys["chase_camera"].string_value() : "far";
+    const bool eu_menus = cfg["controls"]["fix_gp_cross_circle"].is_bool()
+        ? cfg["controls"]["fix_gp_cross_circle"].bool_value() : true;
 
-    (void)WriteFileAtomicUtf8(g_app.settings_toml_path, text);
+    std::ostringstream os;
+    os << "format_version = 2\n\n"
+       << "[[package]]\nid = \"psx.presentation.fps-counter\"\n\n"
+       << "[[package]]\nid = \"sces-01706.enhancement.hd-textures\"\nversion = \"1.0.0\"\n\n"
+       << "[[package]]\nid = \"sces-01706.enhancement.widescreen\"\nversion = \"1.0.0\"\n\n"
+       << "[[feature]]\npackage_id = \"psx.presentation.fps-counter\"\nid = \"fps-counter\"\nenabled = "
+       << (fps_osd ? "true" : "false") << "\n\n"
+       << "[[feature]]\npackage_id = \"sces-01706.enhancement.hd-textures\"\nid = \"hd-textures\"\nenabled = "
+       << (hd_tex ? "true" : "false") << "\n[feature.values]\ndump = \"false\"\nreplacements = \"true\"\n\n"
+       << "[[feature]]\npackage_id = \"sces-01706.enhancement.widescreen\"\nid = \"chase-camera\"\nenabled = true\n"
+       << "[feature.values]\ndistance = \"" << chase_cam << "\"\n\n"
+       << "[[feature]]\npackage_id = \"sces-01706.enhancement.widescreen\"\nid = \"draw-distance\"\nenabled = true\n"
+       << "[feature.values]\nlevel = \"" << draw_dist << "\"\n\n"
+       << "[[feature]]\npackage_id = \"sces-01706.enhancement.widescreen\"\nid = \"eu-menus\"\nenabled = "
+       << (eu_menus ? "true" : "false") << "\n\n"
+       << "[[feature]]\npackage_id = \"sces-01706.enhancement.widescreen\"\nid = \"widescreen\"\nenabled = true\n"
+       << "[feature.values]\naspect = \"" << aspect << "\"\n";
+
+    (void)WriteFileAtomicUtf8(g_app.exe_dir / L"mods" / L"state.toml", os.str());
 }
 
 static bool SaveCarsRemapConfig(const json11::Json& payload) {
@@ -289,6 +341,7 @@ static bool SaveCarsRemapConfig(const json11::Json& payload) {
         (void)WriteFileAtomicUtf8(g_app.cars_remap_mirror_path, serialized);
     }
     SyncSettingsToml(json11::Json(obj));
+    SyncModsStateToml(json11::Json(obj));
     return ok;
 }
 
@@ -375,15 +428,38 @@ static std::wstring PromptForDiscCue(HWND owner) {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner;
-    ofn.lpstrFilter = L"File CUE PlayStation (*.cue)\0*.cue\0Tutti i file (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Immagini Disco PS1 (*.cue;*.iso;*.bin;*.img;*.chd)\0*.cue;*.iso;*.bin;*.img;*.chd\0Tutti i file (*.*)\0*.*\0";
     ofn.lpstrFile = file_buf;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Seleziona il file .cue di Ridge Racer Type 4 (Europe)";
+    ofn.lpstrTitle = L"Seleziona il file ISO / CUE / BIN / CHD di Ridge Racer Type 4";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (GetOpenFileNameW(&ofn)) {
-        return std::wstring(file_buf);
+        fs::path chosen(file_buf);
+        if (_wcsicmp(chosen.extension().c_str(), L".bin") == 0) {
+            fs::path cue = chosen;
+            cue.replace_extension(L".cue");
+            if (fs::exists(cue)) return cue.wstring();
+        }
+        return chosen.wstring();
     }
     return {};
+}
+
+static void PushDiscAndReadiness() {
+    std::wstring cue = FindDiscCuePath();
+    if (!cue.empty() && g_app.disc_cue_path.empty()) {
+        g_app.disc_cue_path = ForwardSlashes(fs::path(cue));
+    }
+    const bool disc_valid = !cue.empty() && fs::exists(fs::path(cue));
+    const bool exe_found = fs::exists(g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe");
+    PostJsonToWeb(json11::Json::object{
+        {"action", "disc_status"},
+        {"payload", json11::Json::object{
+            {"valid", disc_valid},
+            {"path", disc_valid ? ForwardSlashes(fs::path(cue)) : ""},
+            {"exe_found", exe_found}
+        }}
+    });
 }
 
 static void LaunchRecompProcess(const json11::Json& cfg) {
@@ -402,18 +478,25 @@ static void LaunchRecompProcess(const json11::Json& cfg) {
     }
 
     std::wstring cue_path = FindDiscCuePath();
-    if (cue_path.empty() && !fs::exists(g_app.exe_dir / L"state.toml")) {
+    if (cue_path.empty()) {
         cue_path = PromptForDiscCue(g_app.hwnd);
         if (!cue_path.empty()) {
-            g_app.disc_cue_path = WideToUtf8(cue_path);
+            g_app.disc_cue_path = ForwardSlashes(fs::path(cue_path));
             SaveCarsRemapConfig(cfg);
+            PushDiscAndReadiness();
+        } else {
+            PostJsonToWeb(json11::Json::object{
+                {"action", "launch_status"},
+                {"payload", json11::Json::object{
+                    {"ok", false},
+                    {"message", "Seleziona prima un file ISO / CUE valido"}
+                }}
+            });
+            return;
         }
     }
 
-    std::wstring cmd = L"\"" + game_exe.wstring() + L"\" --no-launcher";
-    if (!cue_path.empty() && !fs::exists(g_app.exe_dir / L"disc")) {
-        cmd += L" --disc \"" + cue_path + L"\"";
-    }
+    std::wstring cmd = L"\"" + game_exe.wstring() + L"\" --no-launcher --disc \"" + cue_path + L"\"";
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -448,11 +531,22 @@ static void HandleWebMessage(const std::wstring& json_w) {
 
     if (action == "renderer_ready") {
         json11::Json cfg = LoadCarsRemapJson();
+        std::wstring cue = FindDiscCuePath();
+        if (!cue.empty() && g_app.disc_cue_path.empty()) {
+            g_app.disc_cue_path = ForwardSlashes(fs::path(cue));
+        }
+        const bool disc_valid = !cue.empty() && fs::exists(fs::path(cue));
+        const bool exe_found = fs::exists(g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe");
         g_app.pad = DetectController();
         PostJsonToWeb(json11::Json::object{
             {"action", "init_state"},
             {"payload", json11::Json::object{
                 {"config", cfg},
+                {"exe_found", exe_found},
+                {"disc", json11::Json::object{
+                    {"valid", disc_valid},
+                    {"path", disc_valid ? ForwardSlashes(fs::path(cue)) : ""}
+                }},
                 {"controller", json11::Json::object{
                     {"connected", g_app.pad.connected},
                     {"name", g_app.pad.name},
@@ -464,6 +558,21 @@ static void HandleWebMessage(const std::wstring& json_w) {
             g_app.self_test_triggered = true;
             SetTimer(g_app.hwnd, kTimerSelfTest, 1200, nullptr);
         }
+    } else if (action == "browse_disc") {
+        std::wstring picked = PromptForDiscCue(g_app.hwnd);
+        if (!picked.empty()) {
+            g_app.disc_cue_path = ForwardSlashes(fs::path(picked));
+            json11::Json cfg = LoadCarsRemapJson();
+            SaveCarsRemapConfig(cfg);
+            PushDiscAndReadiness();
+        }
+    } else if (action == "open_saves_folder") {
+        fs::path saves_dir = g_app.exe_dir / L"saves";
+        std::error_code ec;
+        fs::create_directories(saves_dir, ec);
+        ShellExecuteW(g_app.hwnd, L"open", saves_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (action == "refresh_controllers") {
+        PollAndPushController(true);
     } else if (action == "save_config") {
         bool ok = SaveCarsRemapConfig(payload);
         PostJsonToWeb(json11::Json::object{

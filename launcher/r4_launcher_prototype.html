@@ -464,6 +464,38 @@
       text-align: right;
     }
 
+    /* Select & Action Buttons (R4 Theme) */
+    .r4-select {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 11px;
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 12.5px;
+      min-width: 225px;
+      outline: none;
+      cursor: pointer;
+    }
+    .r4-select:focus, .r4-select:hover { border-color: var(--accent); }
+    .r4-action-btn {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.16);
+      padding: 8px 13px;
+      font-family: 'Chakra Petch', sans-serif;
+      font-weight: 700;
+      font-size: 11.5px;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .r4-action-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .r4-action-btn.primary {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-glow);
+    }
+
     /* Car & Music Lists */
     .car-grid {
       display: grid;
@@ -631,9 +663,20 @@
             </div>
           </div>
 
+          <div class="setting-row r4-cut-sm" style="margin-bottom: 12px; padding: 11px 15px;">
+            <div class="setting-info" style="min-width: 0; flex: 1;">
+              <h3>Disco di Gioco (ISO / CUE / BIN / CHD) <span class="pill warn" id="disc-pill">NESSUN DISCO</span></h3>
+              <p id="disc-path-label" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Seleziona il file .cue / .iso / .bin / .chd di Ridge Racer Type 4</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-shrink:0;">
+              <button class="r4-action-btn primary r4-cut-sm" onclick="postBridge('browse_disc')">SFOGLIA ISO / CUE...</button>
+              <button class="r4-action-btn r4-cut-sm" onclick="postBridge('open_saves_folder')">CARTELLA SAVES</button>
+            </div>
+          </div>
+
           <div class="status-strip r4-cut-sm">
             <div>Core: <strong style="color:#fff">NTSC 60 FPS + Testi IT</strong> • Renderer: <strong style="color:#fff">Nativo PC (Perspective-Correct)</strong></div>
-            <span class="pill ok">PRONTO AL LANCIO</span>
+            <span class="pill ok" id="launch-ready-pill">PRONTO AL LANCIO</span>
           </div>
         </section>
 
@@ -709,6 +752,122 @@
                 <span class="range-val" id="val-split-fov">68°</span>
               </div>
             </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Modalità Schermo</h3>
+                <p>Finestra senza bordi consigliata per Alt+Tab istantaneo e zero input lag.</p>
+              </div>
+              <select class="r4-select" id="cfg-fullscreen" onchange="syncConfig()">
+                <option value="1">Finestra senza bordi — Consigliata</option>
+                <option value="2">Schermo intero esclusivo</option>
+                <option value="0">In finestra</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Risoluzione Finestra</h3>
+                <p>Dimensione della finestra di gioco su monitor 1080p, 2K, Ultrawide o 4K.</p>
+              </div>
+              <select class="r4-select" id="cfg-win-width" onchange="syncConfig()">
+                <option value="1280">1280×720 HD</option>
+                <option value="1920" selected>1920×1080 Full HD</option>
+                <option value="2560">2560×1440 2K QHD</option>
+                <option value="3440">3440×1440 21:9 Ultrawide</option>
+                <option value="3840">3840×2160 4K / 32:9</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Formato Aspect Ratio</h3>
+                <p>Adattivo segue automaticamente la forma della finestra da 4:3 fino a 32:9.</p>
+              </div>
+              <select class="r4-select" id="cfg-aspect" onchange="syncConfig()">
+                <option value="Fit">Adattivo alla finestra (4:3 → 32:9)</option>
+                <option value="16:9">16:9 Widescreen</option>
+                <option value="21:9">21:9 Ultrawide</option>
+                <option value="32:9">32:9 Super-Ultrawide</option>
+                <option value="4:3">4:3 Originale PS1</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Risoluzione Interna 3D</h3>
+                <p>Nitidezza del rendering 3D interno (4x ideale per GTX 1080 Ti e monitor 2K/4K).</p>
+              </div>
+              <select class="r4-select" id="cfg-int-res" onchange="syncConfig()">
+                <option value="auto">Auto — Adatta allo schermo</option>
+                <option value="4x" selected>4x — 1440p / 4K Consigliata</option>
+                <option value="8x">8x — Ultra</option>
+                <option value="2x">2x — 720p Leggera</option>
+                <option value="1x">1x — 240p Originale PS1</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Sincronia Verticale / Limite FPS</h3>
+                <p>Immediata disattiva il blocco VSync per avere il minor input lag possibile.</p>
+              </div>
+              <select class="r4-select" id="cfg-vsync" onchange="syncConfig()">
+                <option value="immediate">Massimi FPS / Input Lag Minimo</option>
+                <option value="on">VSync Attivo</option>
+                <option value="adaptive">VSync Adattivo</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Pacchetto Texture, Font &amp; HUD HD 4×</h3>
+                <p>Attiva le 392 texture rimasterizzate e le scritte HD ad alta leggibilità.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-hd-tex" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Filtro Texture</h3>
+                <p>xBR Nitido mantiene i dettagli definiti senza sfocare i font 2D.</p>
+              </div>
+              <select class="r4-select" id="cfg-tex-filter" onchange="syncConfig()">
+                <option value="xbr">xBR Nitido — Consigliato</option>
+                <option value="jinc2">JINC2</option>
+                <option value="bilinear">Bilineare</option>
+                <option value="nearest">Nearest / Pixel Puri</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Distanza di Rendering / Anti Pop-in</h3>
+                <p>Estesa ~2× riduce la comparsa improvvisa di edifici mantenendo la fluidità.</p>
+              </div>
+              <select class="r4-select" id="cfg-draw-dist" onchange="syncConfig()">
+                <option value="double">Estesa ~2× — Consigliata</option>
+                <option value="clamp_only">Originale PS1 — Leggera</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Telecamera 3ª Persona</h3>
+                <p>Regola la distanza dell'inquadratura posteriore senza toccare la 1ª persona.</p>
+              </div>
+              <select class="r4-select" id="cfg-chase-cam" onchange="syncConfig()">
+                <option value="far">Allontanata +12% — Consigliata</option>
+                <option value="wide">Ampia +22%</option>
+                <option value="original">Originale PS1</option>
+                <option value="close">Ravvicinata -10%</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Contatore FPS su Schermo</h3>
+                <p>Mostra gli FPS in tempo reale nell'angolo in alto a sinistra.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-fps-osd" onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Avvio Rapido BIOS</h3>
+                <p>Salta l'animazione iniziale PlayStation e avvia subito Ridge Racer Type 4.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-fast-boot" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
           </div>
         </section>
 
@@ -739,6 +898,33 @@
               </div>
               <label class="switch"><input type="checkbox" id="cfg-dualsense" onchange="syncConfig()"><span class="slider"></span></label>
             </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Dispositivi Rilevati</h3>
+                <p id="ctrl-detected-label">Nessun controller rilevato</p>
+              </div>
+              <button class="r4-action-btn r4-cut-sm" onclick="postBridge('refresh_controllers')">RICARICA PAD</button>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Modalità Input Pad</h3>
+                <p>Analogico / DualShock consigliato per sterzo progressivo.</p>
+              </div>
+              <select class="r4-select" id="cfg-pad-mode" onchange="syncConfig()">
+                <option value="analog">Analogico / DualShock</option>
+                <option value="digital">Digitale Classico PS1</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Zona Morta Stick Analogici</h3>
+                <p>Evita micro-sterzate involontarie su stick usurati.</p>
+              </div>
+              <div class="range-wrap">
+                <input type="range" id="cfg-deadzone" min="0" max="30" value="10" oninput="syncConfig()">
+                <span class="range-val" id="val-deadzone">10%</span>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -748,6 +934,16 @@
           <p class="sec-desc">Gestisci le tracce in <code>mods/music/</code> e filtra in un click i brani protetti da copyright.</p>
 
           <div class="setting-list">
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Volume Audio Generale</h3>
+                <p>Livello volume principale di musica ed effetti sonori in gioco.</p>
+              </div>
+              <div class="range-wrap">
+                <input type="range" id="cfg-volume" min="0" max="100" value="100" oninput="syncConfig()">
+                <span class="range-val" id="val-volume">100%</span>
+              </div>
+            </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
                 <h3>YouTube Streamer Mode (<code>hide_copyright_tracks_in_streamer_mode</code>)</h3>
@@ -867,6 +1063,22 @@
         audio: {
           pre_race_selector_enabled: extraFields.pre_race_selector_enabled,
           hide_copyright_tracks_in_streamer_mode: document.getElementById('cfg-streamer').checked
+        },
+        system: {
+          fullscreen: parseInt(document.getElementById('cfg-fullscreen').value, 10),
+          window_width: parseInt(document.getElementById('cfg-win-width').value, 10),
+          aspect: document.getElementById('cfg-aspect').value,
+          internal_resolution: document.getElementById('cfg-int-res').value,
+          vsync: document.getElementById('cfg-vsync').value,
+          hd_textures: document.getElementById('cfg-hd-tex').checked,
+          texture_filtering: document.getElementById('cfg-tex-filter').value,
+          draw_distance: document.getElementById('cfg-draw-dist').value,
+          chase_camera: document.getElementById('cfg-chase-cam').value,
+          fps_osd: document.getElementById('cfg-fps-osd').checked,
+          fast_boot: document.getElementById('cfg-fast-boot').checked,
+          pad_mode: document.getElementById('cfg-pad-mode').value,
+          deadzone_pct: parseInt(document.getElementById('cfg-deadzone').value, 10),
+          volume: parseInt(document.getElementById('cfg-volume').value, 10)
         }
       };
     }
@@ -878,11 +1090,46 @@
       if (padEl && pad.name) {
         padEl.textContent = pad.name;
       }
+      const ctrlLabel = document.getElementById('ctrl-detected-label');
+      if (ctrlLabel) {
+        ctrlLabel.textContent = pad.detail || (pad.connected ? pad.name : 'Nessun controller rilevato');
+      }
+    }
+
+    function applyDiscStatus(disc) {
+      if (!disc) return;
+      const pill = document.getElementById('disc-pill');
+      const label = document.getElementById('disc-path-label');
+      if (pill) {
+        pill.textContent = disc.valid ? 'DISCO VALIDO' : 'NESSUN DISCO';
+        pill.className = 'pill ' + (disc.valid ? 'ok' : 'warn');
+      }
+      if (label) {
+        label.textContent = disc.path ? disc.path : 'Seleziona il file .cue / .iso / .bin / .chd di Ridge Racer Type 4';
+        label.title = disc.path || '';
+      }
+    }
+
+    function applyReadinessStatus(exeFound, discValid) {
+      const pill = document.getElementById('launch-ready-pill');
+      if (!pill) return;
+      if (!exeFound) {
+        pill.textContent = 'EXE NON TROVATO';
+        pill.className = 'pill warn';
+      } else if (!discValid) {
+        pill.textContent = 'SELEZIONA DISCO';
+        pill.className = 'pill warn';
+      } else {
+        pill.textContent = 'PRONTO AL LANCIO';
+        pill.className = 'pill ok';
+      }
     }
 
     function refreshUI(cfg) {
       document.getElementById('val-safe-margin').textContent = cfg.renderer.safe_margin_px + ' px';
       document.getElementById('val-split-fov').textContent = cfg.renderer.splitscreen_cam_fov + '°';
+      document.getElementById('val-deadzone').textContent = cfg.system.deadzone_pct + '%';
+      document.getElementById('val-volume').textContent = cfg.system.volume + '%';
       document.getElementById('home-cars-status').textContent = cfg.cars.crossover_pack_enabled ? 'Crossover Pack (15)' : 'Originale PS1';
       document.getElementById('home-audio-status').textContent = cfg.audio.hide_copyright_tracks_in_streamer_mode ? 'YouTube Safe: ON' : 'Tutte le tracce';
       document.getElementById('home-pad-sub').textContent =
@@ -938,6 +1185,23 @@
         if (typeof cfg.audio.pre_race_selector_enabled === 'boolean')
           extraFields.pre_race_selector_enabled = cfg.audio.pre_race_selector_enabled;
       }
+      if (cfg.system) {
+        const s = cfg.system;
+        if (typeof s.fullscreen === 'number') document.getElementById('cfg-fullscreen').value = String(s.fullscreen);
+        if (typeof s.window_width === 'number') document.getElementById('cfg-win-width').value = String(s.window_width);
+        if (typeof s.aspect === 'string') document.getElementById('cfg-aspect').value = s.aspect;
+        if (typeof s.internal_resolution === 'string') document.getElementById('cfg-int-res').value = s.internal_resolution;
+        if (typeof s.vsync === 'string') document.getElementById('cfg-vsync').value = s.vsync;
+        if (typeof s.hd_textures === 'boolean') document.getElementById('cfg-hd-tex').checked = s.hd_textures;
+        if (typeof s.texture_filtering === 'string') document.getElementById('cfg-tex-filter').value = s.texture_filtering;
+        if (typeof s.draw_distance === 'string') document.getElementById('cfg-draw-dist').value = s.draw_distance;
+        if (typeof s.chase_camera === 'string') document.getElementById('cfg-chase-cam').value = s.chase_camera;
+        if (typeof s.fps_osd === 'boolean') document.getElementById('cfg-fps-osd').checked = s.fps_osd;
+        if (typeof s.fast_boot === 'boolean') document.getElementById('cfg-fast-boot').checked = s.fast_boot;
+        if (typeof s.pad_mode === 'string') document.getElementById('cfg-pad-mode').value = s.pad_mode;
+        if (typeof s.deadzone_pct === 'number') document.getElementById('cfg-deadzone').value = s.deadzone_pct;
+        if (typeof s.volume === 'number') document.getElementById('cfg-volume').value = s.volume;
+      }
       refreshUI(buildConfigObject());
     }
 
@@ -972,9 +1236,14 @@
           if (msg.action === 'init_state' && msg.payload) {
             if (msg.payload.config) applyConfigToDOM(msg.payload.config);
             if (msg.payload.controller) applyControllerStatus(msg.payload.controller);
+            if (msg.payload.disc) applyDiscStatus(msg.payload.disc);
+            applyReadinessStatus(!!msg.payload.exe_found, !!(msg.payload.disc && msg.payload.disc.valid));
             bridgeReady = true;
             document.getElementById('sync-dot').style.background = 'var(--ok)';
             document.getElementById('sync-text').innerHTML = 'Sincronizzato con <code>mods/cars_remap.json</code>';
+          } else if (msg.action === 'disc_status' && msg.payload) {
+            applyDiscStatus(msg.payload);
+            applyReadinessStatus(!!msg.payload.exe_found, !!msg.payload.valid);
           } else if (msg.action === 'config_saved' && msg.payload) {
             const t = msg.payload.time || new Date().toLocaleTimeString('it-IT');
             document.getElementById('sync-text').innerHTML = 'Salvato in <code>mods/cars_remap.json</code> (' + t + ')';
