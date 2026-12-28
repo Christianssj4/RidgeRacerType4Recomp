@@ -1,0 +1,798 @@
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include <windows.h>
+#include <commdlg.h>
+#include <objbase.h>
+#include <shellapi.h>
+#include <shlwapi.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "WebView2.h"
+#include "json11.hpp"
+#include <SDL3/SDL.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr int kBaseWidth = 1040;
+constexpr int kBaseHeight = 650;
+constexpr UINT_PTR kTimerPadPoll = 1001;
+constexpr UINT_PTR kTimerWinDrag = 1002;
+constexpr UINT_PTR kTimerSelfTest = 1003;
+
+using CreateCoreWebView2EnvWithOptionsFn = HRESULT(STDAPICALLTYPE*)(
+    PCWSTR browserExecutableFolder,
+    PCWSTR userDataFolder,
+    ICoreWebView2EnvironmentOptions* environmentOptions,
+    ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* environmentCreatedHandler);
+
+struct PadStatus {
+    bool connected = false;
+    std::string name = "Nessun controller";
+    std::string kind = "none";
+};
+
+struct LauncherApp {
+    HWND hwnd = nullptr;
+    HMODULE wv2_loader = nullptr;
+    ICoreWebView2Environment* env = nullptr;
+    ICoreWebView2Controller* controller = nullptr;
+    ICoreWebView2* webview = nullptr;
+
+    fs::path exe_dir;
+    fs::path project_root;
+    fs::path launcher_dir;
+    fs::path cars_remap_path;
+    fs::path cars_remap_mirror_path;
+    fs::path settings_toml_path;
+    fs::path webview_udf;
+
+    std::string disc_cue_path;
+    PadStatus pad;
+
+    bool dragging = false;
+    POINT drag_start_cursor{};
+    RECT drag_start_rect{};
+
+    bool self_test = false;
+    std::wstring self_test_png;
+    bool self_test_triggered = false;
+};
+
+static LauncherApp g_app;
+
+static std::string WideToUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return {};
+    std::string out((size_t)len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &out[0], len, nullptr, nullptr);
+    return out;
+}
+
+static std::wstring Utf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    if (len <= 0) return {};
+    std::wstring out((size_t)len, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &out[0], len);
+    return out;
+}
+
+static std::string ReadFileUtf8(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return {};
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+static bool WriteFileAtomicUtf8(const fs::path& p, const std::string& content) {
+    std::error_code ec;
+    if (p.has_parent_path()) {
+        fs::create_directories(p.parent_path(), ec);
+    }
+    fs::path tmp = p;
+    tmp += L".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out.write(content.data(), (std::streamsize)content.size());
+        if (!out.good()) return false;
+    }
+    if (!MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+static std::string FormatLocalTimeHHMMSS() {
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02u:%02u:%02u", st.wHour, st.wMinute, st.wSecond);
+    return std::string(buf);
+}
+
+static json11::Json DefaultCarsRemapJson() {
+    return json11::Json::object{
+        {"version", "0.2.0"},
+        {"launcher_theme", "pac"},
+        {"renderer", json11::Json::object{
+            {"native_pc_renderer", true},
+            {"perspective_correct_textures", true},
+            {"ntsc_60fps_it_text", true},
+            {"ultrawide_anchor", true},
+            {"safe_margin_px", 32},
+            {"splitscreen_cam_distance", 1.15},
+            {"splitscreen_cam_fov", 68}
+        }},
+        {"controls", json11::Json::object{
+            {"fix_gp_cross_circle", true},
+            {"parallel_l2_r2_triggers", true},
+            {"dualsense_adaptive_triggers", false}
+        }},
+        {"cars", json11::Json::object{
+            {"crossover_pack_enabled", true},
+            {"apply_team_tint", true},
+            {"cover_full_grand_prix", true}
+        }},
+        {"audio", json11::Json::object{
+            {"pre_race_selector_enabled", true},
+            {"hide_copyright_tracks_in_streamer_mode", true}
+        }}
+    };
+}
+
+static json11::Json LoadCarsRemapJson() {
+    std::string raw = ReadFileUtf8(g_app.cars_remap_path);
+    if (raw.empty() && !g_app.cars_remap_mirror_path.empty()) {
+        raw = ReadFileUtf8(g_app.cars_remap_mirror_path);
+    }
+    if (raw.empty()) return DefaultCarsRemapJson();
+    std::string err;
+    auto parsed = json11::Json::parse(raw, err);
+    if (!err.empty() || !parsed.is_object()) {
+        return DefaultCarsRemapJson();
+    }
+    if (parsed["disc_cue_path"].is_string()) {
+        g_app.disc_cue_path = parsed["disc_cue_path"].string_value();
+    }
+    return parsed;
+}
+
+static std::string PrettyJson(const json11::Json& j, int indent = 0) {
+    const std::string pad((size_t)indent * 2, ' ');
+    const std::string pad_in((size_t)(indent + 1) * 2, ' ');
+    if (j.is_object()) {
+        const auto& obj = j.object_items();
+        if (obj.empty()) return "{}";
+        std::string out = "{\n";
+        size_t idx = 0;
+        for (const auto& kv : obj) {
+            out += pad_in + json11::Json(kv.first).dump() + ": " + PrettyJson(kv.second, indent + 1);
+            if (++idx < obj.size()) out += ",";
+            out += "\n";
+        }
+        out += pad + "}";
+        return out;
+    }
+    if (j.is_array()) {
+        const auto& arr = j.array_items();
+        if (arr.empty()) return "[]";
+        std::string out = "[\n";
+        for (size_t i = 0; i < arr.size(); ++i) {
+            out += pad_in + PrettyJson(arr[i], indent + 1);
+            if (i + 1 < arr.size()) out += ",";
+            out += "\n";
+        }
+        out += pad + "]";
+        return out;
+    }
+    return j.dump();
+}
+
+static void SyncSettingsToml(const json11::Json& cfg) {
+    const bool native_pc = cfg["renderer"]["native_pc_renderer"].bool_value();
+    const bool uw_anchor = cfg["renderer"]["ultrawide_anchor"].bool_value();
+
+    std::string text = ReadFileUtf8(g_app.settings_toml_path);
+    if (text.empty()) {
+        text =
+            "# psxrecomp - impostazioni Ridge Racer Type 4 (Europe) v0.2.0\n"
+            "settings_format = 2\n\n"
+            "[video]\n"
+            "renderer = \"opengl\"\n"
+            "window_width = 1920\n"
+            "fast_boot = true\n"
+            "fullscreen = 1\n"
+            "render_thread = false\n"
+            "present_thread = false\n"
+            "vsync = \"immediate\"\n"
+            "base_aspect = \"16:9\"\n"
+            "aspect_ratio = \"4:3\"\n"
+            "internal_resolution = \"4x\"\n"
+            "antialiasing_mode = \"off\"\n"
+            "texture_lod = \"mipmap\"\n"
+            "anisotropic_filtering = 8\n"
+            "texture_filtering = \"xbr\"\n"
+            "geometry_correction = true\n"
+            "perspective_texturing = true\n\n"
+            "[audio]\n"
+            "volume = 100\n\n"
+            "[localization]\n"
+            "language = \"it\"\n";
+    }
+
+    auto upsert_key = [&](const std::string& key, const std::string& val_literal) {
+        std::istringstream iss(text);
+        std::string line;
+        std::string out;
+        bool replaced = false;
+        while (std::getline(iss, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            std::string trimmed = line;
+            size_t first = trimmed.find_first_not_of(" \t");
+            if (first != std::string::npos) trimmed = trimmed.substr(first);
+            if (trimmed.rfind(key, 0) == 0) {
+                size_t after = key.size();
+                while (after < trimmed.size() && (trimmed[after] == ' ' || trimmed[after] == '\t')) ++after;
+                if (after < trimmed.size() && trimmed[after] == '=') {
+                    out += key + " = " + val_literal + "\n";
+                    replaced = true;
+                    continue;
+                }
+            }
+            out += line + "\n";
+        }
+        if (!replaced) {
+            out += key + " = " + val_literal + "\n";
+        }
+        text.swap(out);
+    };
+
+    upsert_key("geometry_correction", native_pc ? "true" : "false");
+    upsert_key("perspective_texturing", native_pc ? "true" : "false");
+    upsert_key("base_aspect", uw_anchor ? "\"16:9\"" : "\"4:3\"");
+
+    (void)WriteFileAtomicUtf8(g_app.settings_toml_path, text);
+}
+
+static bool SaveCarsRemapConfig(const json11::Json& payload) {
+    json11::Json::object obj = payload.is_object() ? payload.object_items() : DefaultCarsRemapJson().object_items();
+    obj["version"] = "0.2.0";
+    if (!g_app.disc_cue_path.empty()) {
+        obj["disc_cue_path"] = g_app.disc_cue_path;
+    }
+    std::string serialized = PrettyJson(json11::Json(obj)) + "\n";
+    bool ok = WriteFileAtomicUtf8(g_app.cars_remap_path, serialized);
+    if (!g_app.cars_remap_mirror_path.empty() &&
+        g_app.cars_remap_mirror_path != g_app.cars_remap_path) {
+        (void)WriteFileAtomicUtf8(g_app.cars_remap_mirror_path, serialized);
+    }
+    SyncSettingsToml(json11::Json(obj));
+    return ok;
+}
+
+static void PostJsonToWeb(const json11::Json& msg) {
+    if (!g_app.webview) return;
+    std::wstring w = Utf8ToWide(msg.dump());
+    g_app.webview->PostWebMessageAsJson(w.c_str());
+}
+
+static PadStatus DetectController() {
+    SDL_PumpEvents();
+    SDL_UpdateJoysticks();
+
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetJoysticks(&count);
+    PadStatus st;
+    if (ids && count > 0) {
+        SDL_JoystickID id = ids[0];
+        Uint16 vid = SDL_GetJoystickVendorForID(id);
+        Uint16 pid = SDL_GetJoystickProductForID(id);
+        SDL_GamepadType gtype = SDL_GetGamepadTypeForID(id);
+        const char* raw_name = SDL_GetJoystickNameForID(id);
+
+        st.connected = true;
+        if (vid == 0x054C && (pid == 0x0CE6 || pid == 0x0DF2 || gtype == SDL_GAMEPAD_TYPE_PS5)) {
+            st.name = "DualSense HID";
+            st.kind = "dualsense";
+        } else if (vid == 0x054C || gtype == SDL_GAMEPAD_TYPE_PS4 || gtype == SDL_GAMEPAD_TYPE_PS3) {
+            st.name = "DualShock HID";
+            st.kind = "dualshock";
+        } else if (gtype == SDL_GAMEPAD_TYPE_XBOXONE || gtype == SDL_GAMEPAD_TYPE_XBOX360 || vid == 0x045E) {
+            st.name = "Xbox / XInput";
+            st.kind = "xinput";
+        } else if (raw_name && raw_name[0]) {
+            st.name = raw_name;
+            if (st.name.size() > 26) st.name = st.name.substr(0, 24) + "..";
+            st.kind = "hid";
+        } else {
+            st.name = "Controller HID";
+            st.kind = "hid";
+        }
+    }
+    if (ids) SDL_free(ids);
+    return st;
+}
+
+static void PollAndPushController(bool force) {
+    PadStatus cur = DetectController();
+    if (force || cur.connected != g_app.pad.connected || cur.name != g_app.pad.name) {
+        g_app.pad = cur;
+        PostJsonToWeb(json11::Json::object{
+            {"action", "controller_update"},
+            {"payload", json11::Json::object{
+                {"connected", g_app.pad.connected},
+                {"name", g_app.pad.name},
+                {"kind", g_app.pad.kind}
+            }}
+        });
+    }
+}
+
+static std::wstring FindDiscCuePath() {
+    if (!g_app.disc_cue_path.empty()) {
+        fs::path saved = Utf8ToWide(g_app.disc_cue_path);
+        if (fs::exists(saved)) return saved.wstring();
+    }
+    const fs::path search_dirs[2] = { g_app.exe_dir / L"disc", g_app.project_root / L"disc" };
+    for (const auto& dir : search_dirs) {
+        std::error_code ec;
+        if (!fs::exists(dir, ec)) continue;
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            auto ext = entry.path().extension().wstring();
+            if (_wcsicmp(ext.c_str(), L".cue") == 0) {
+                return entry.path().wstring();
+            }
+        }
+    }
+    return {};
+}
+
+static std::wstring PromptForDiscCue(HWND owner) {
+    wchar_t file_buf[MAX_PATH] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"File CUE PlayStation (*.cue)\0*.cue\0Tutti i file (*.*)\0*.*\0";
+    ofn.lpstrFile = file_buf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Seleziona il file .cue di Ridge Racer Type 4 (Europe)";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn)) {
+        return std::wstring(file_buf);
+    }
+    return {};
+}
+
+static void LaunchRecompProcess(const json11::Json& cfg) {
+    SaveCarsRemapConfig(cfg);
+
+    fs::path game_exe = g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe";
+    if (!fs::exists(game_exe)) {
+        PostJsonToWeb(json11::Json::object{
+            {"action", "launch_status"},
+            {"payload", json11::Json::object{
+                {"ok", false},
+                {"message", "Eseguibile Ridge_Racer_Type_4__Europe_.exe non trovato"}
+            }}
+        });
+        return;
+    }
+
+    std::wstring cue_path = FindDiscCuePath();
+    if (cue_path.empty() && !fs::exists(g_app.exe_dir / L"state.toml")) {
+        cue_path = PromptForDiscCue(g_app.hwnd);
+        if (!cue_path.empty()) {
+            g_app.disc_cue_path = WideToUtf8(cue_path);
+            SaveCarsRemapConfig(cfg);
+        }
+    }
+
+    std::wstring cmd = L"\"" + game_exe.wstring() + L"\" --no-launcher";
+    if (!cue_path.empty() && !fs::exists(g_app.exe_dir / L"disc")) {
+        cmd += L" --disc \"" + cue_path + L"\"";
+    }
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> cmd_mut(cmd.begin(), cmd.end());
+    cmd_mut.push_back(L'\0');
+
+    if (!CreateProcessW(nullptr, cmd_mut.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                        g_app.exe_dir.c_str(), &si, &pi)) {
+        PostJsonToWeb(json11::Json::object{
+            {"action", "launch_status"},
+            {"payload", json11::Json::object{
+                {"ok", false},
+                {"message", "Impossibile avviare Ridge_Racer_Type_4__Europe_.exe"}
+            }}
+        });
+        return;
+    }
+
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    PostMessageW(g_app.hwnd, WM_CLOSE, 0, 0);
+}
+
+static void HandleWebMessage(const std::wstring& json_w) {
+    std::string err;
+    auto msg = json11::Json::parse(WideToUtf8(json_w), err);
+    if (!err.empty() || !msg.is_object()) return;
+
+    const std::string action = msg["action"].string_value();
+    const auto& payload = msg["payload"];
+
+    if (action == "renderer_ready") {
+        json11::Json cfg = LoadCarsRemapJson();
+        g_app.pad = DetectController();
+        PostJsonToWeb(json11::Json::object{
+            {"action", "init_state"},
+            {"payload", json11::Json::object{
+                {"config", cfg},
+                {"controller", json11::Json::object{
+                    {"connected", g_app.pad.connected},
+                    {"name", g_app.pad.name},
+                    {"kind", g_app.pad.kind}
+                }}
+            }}
+        });
+        if (g_app.self_test && !g_app.self_test_triggered) {
+            g_app.self_test_triggered = true;
+            SetTimer(g_app.hwnd, kTimerSelfTest, 1200, nullptr);
+        }
+    } else if (action == "save_config") {
+        bool ok = SaveCarsRemapConfig(payload);
+        PostJsonToWeb(json11::Json::object{
+            {"action", "config_saved"},
+            {"payload", json11::Json::object{
+                {"ok", ok},
+                {"time", FormatLocalTimeHHMMSS()}
+            }}
+        });
+    } else if (action == "launch_recomp") {
+        LaunchRecompProcess(payload);
+    } else if (action == "window_minimize") {
+        ShowWindow(g_app.hwnd, SW_MINIMIZE);
+    } else if (action == "window_close") {
+        PostMessageW(g_app.hwnd, WM_CLOSE, 0, 0);
+    } else if (action == "window_drag") {
+        if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) {
+            g_app.dragging = true;
+            GetCursorPos(&g_app.drag_start_cursor);
+            GetWindowRect(g_app.hwnd, &g_app.drag_start_rect);
+            SetTimer(g_app.hwnd, kTimerWinDrag, 16, nullptr);
+        }
+    }
+}
+
+template <typename Interface, const IID* InterfaceIID, typename... Args>
+class ComCallback final : public Interface {
+public:
+    using Callback = std::function<HRESULT(Args...)>;
+    explicit ComCallback(Callback cb) : ref_(1), cb_(std::move(cb)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == *InterfaceIID) {
+            *ppv = static_cast<Interface*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = --ref_;
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(Args... args) override {
+        return cb_(args...);
+    }
+private:
+    std::atomic<ULONG> ref_;
+    Callback cb_;
+};
+
+static void ResizeWebViewToClient() {
+    if (!g_app.controller || !g_app.hwnd) return;
+    RECT rc{};
+    GetClientRect(g_app.hwnd, &rc);
+    g_app.controller->put_Bounds(rc);
+}
+
+static void RunSelfTestCapture() {
+    if (!g_app.webview || g_app.self_test_png.empty()) {
+        PostMessageW(g_app.hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
+    IStream* stream = nullptr;
+    HRESULT hr = SHCreateStreamOnFileEx(
+        g_app.self_test_png.c_str(),
+        STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE,
+        FILE_ATTRIBUTE_NORMAL,
+        TRUE,
+        nullptr,
+        &stream);
+    if (FAILED(hr) || !stream) {
+        PostMessageW(g_app.hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
+    auto* done = new ComCallback<ICoreWebView2CapturePreviewCompletedHandler,
+        &IID_ICoreWebView2CapturePreviewCompletedHandler, HRESULT>(
+        [stream](HRESULT) -> HRESULT {
+            stream->Release();
+            PostMessageW(g_app.hwnd, WM_CLOSE, 0, 0);
+            return S_OK;
+        });
+    g_app.webview->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream, done);
+    done->Release();
+}
+
+static void InitWebView2() {
+    fs::path dll_path = g_app.exe_dir / L"WebView2Loader.dll";
+    g_app.wv2_loader = LoadLibraryW(dll_path.c_str());
+    if (!g_app.wv2_loader) {
+        MessageBoxW(g_app.hwnd, L"WebView2Loader.dll non trovato.", L"R4 Launcher", MB_ICONERROR);
+        return;
+    }
+    auto create_env = reinterpret_cast<CreateCoreWebView2EnvWithOptionsFn>(
+        GetProcAddress(g_app.wv2_loader, "CreateCoreWebView2EnvironmentWithOptions"));
+    if (!create_env) {
+        MessageBoxW(g_app.hwnd, L"Impossibile inizializzare WebView2Loader.dll.", L"R4 Launcher", MB_ICONERROR);
+        return;
+    }
+
+    std::error_code ec;
+    fs::create_directories(g_app.webview_udf, ec);
+
+    auto* env_handler = new ComCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
+        &IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
+        HRESULT, ICoreWebView2Environment*>(
+        [](HRESULT res, ICoreWebView2Environment* env) -> HRESULT {
+            if (FAILED(res) || !env) return res;
+            g_app.env = env;
+            g_app.env->AddRef();
+
+            auto* ctrl_handler = new ComCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
+                &IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
+                HRESULT, ICoreWebView2Controller*>(
+                [](HRESULT cres, ICoreWebView2Controller* ctrl) -> HRESULT {
+                    if (FAILED(cres) || !ctrl) return cres;
+                    g_app.controller = ctrl;
+                    g_app.controller->AddRef();
+                    ctrl->get_CoreWebView2(&g_app.webview);
+
+                    ICoreWebView2Controller2* ctrl2 = nullptr;
+                    if (SUCCEEDED(ctrl->QueryInterface(IID_ICoreWebView2Controller2, reinterpret_cast<void**>(&ctrl2))) && ctrl2) {
+                        COREWEBVIEW2_COLOR bg{255, 11, 14, 20};
+                        ctrl2->put_DefaultBackgroundColor(bg);
+                        ctrl2->Release();
+                    }
+
+                    ResizeWebViewToClient();
+
+                    if (g_app.webview) {
+                        ICoreWebView2Settings* settings = nullptr;
+                        if (SUCCEEDED(g_app.webview->get_Settings(&settings)) && settings) {
+                            settings->put_IsStatusBarEnabled(FALSE);
+                            settings->put_AreDefaultContextMenusEnabled(FALSE);
+                            settings->put_IsZoomControlEnabled(FALSE);
+                            settings->Release();
+                        }
+
+                        EventRegistrationToken tok{};
+                        auto* msg_handler = new ComCallback<ICoreWebView2WebMessageReceivedEventHandler,
+                            &IID_ICoreWebView2WebMessageReceivedEventHandler,
+                            ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+                            [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                                LPWSTR raw = nullptr;
+                                if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
+                                    HandleWebMessage(raw);
+                                    CoTaskMemFree(raw);
+                                }
+                                return S_OK;
+                            });
+                        g_app.webview->add_WebMessageReceived(msg_handler, &tok);
+                        msg_handler->Release();
+
+                        ICoreWebView2_3* wv3 = nullptr;
+                        if (SUCCEEDED(g_app.webview->QueryInterface(IID_ICoreWebView2_3, reinterpret_cast<void**>(&wv3))) && wv3) {
+                            wv3->SetVirtualHostNameToFolderMapping(
+                                L"r4launcher.local",
+                                g_app.launcher_dir.c_str(),
+                                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+                            wv3->Release();
+                            g_app.webview->Navigate(L"https://r4launcher.local/r4_launcher_prototype.html");
+                        } else {
+                            fs::path html = g_app.launcher_dir / L"r4_launcher_prototype.html";
+                            std::wstring uri = L"file:///" + html.wstring();
+                            for (auto& ch : uri) if (ch == L'\\') ch = L'/';
+                            g_app.webview->Navigate(uri.c_str());
+                        }
+                    }
+                    return S_OK;
+                });
+            env->CreateCoreWebView2Controller(g_app.hwnd, ctrl_handler);
+            ctrl_handler->Release();
+            return S_OK;
+        });
+
+    create_env(nullptr, g_app.webview_udf.c_str(), nullptr, env_handler);
+    env_handler->Release();
+}
+
+static LRESULT CALLBACK LauncherWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_SIZE:
+        ResizeWebViewToClient();
+        return 0;
+    case WM_DPICHANGED: {
+        const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
+        if (suggested) {
+            SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
+                         suggested->right - suggested->left,
+                         suggested->bottom - suggested->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        return 0;
+    }
+    case WM_TIMER:
+        if (wParam == kTimerPadPoll) {
+            PollAndPushController(false);
+        } else if (wParam == kTimerWinDrag) {
+            if (!g_app.dragging || (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
+                g_app.dragging = false;
+                KillTimer(hwnd, kTimerWinDrag);
+            } else {
+                POINT pt{};
+                GetCursorPos(&pt);
+                int nx = g_app.drag_start_rect.left + (pt.x - g_app.drag_start_cursor.x);
+                int ny = g_app.drag_start_rect.top + (pt.y - g_app.drag_start_cursor.y);
+                SetWindowPos(hwnd, nullptr, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        } else if (wParam == kTimerSelfTest) {
+            KillTimer(hwnd, kTimerSelfTest);
+            RunSelfTestCapture();
+        }
+        return 0;
+    case WM_DESTROY:
+        KillTimer(hwnd, kTimerPadPoll);
+        KillTimer(hwnd, kTimerWinDrag);
+        KillTimer(hwnd, kTimerSelfTest);
+        if (g_app.controller) { g_app.controller->Close(); g_app.controller->Release(); g_app.controller = nullptr; }
+        if (g_app.webview) { g_app.webview->Release(); g_app.webview = nullptr; }
+        if (g_app.env) { g_app.env->Release(); g_app.env = nullptr; }
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+static void InitPaths() {
+    wchar_t buf[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    g_app.exe_dir = fs::path(buf).parent_path();
+
+    if (fs::exists(g_app.exe_dir / L"game.toml")) {
+        g_app.project_root = g_app.exe_dir;
+    } else if (fs::exists(g_app.exe_dir.parent_path().parent_path() / L"game.toml")) {
+        g_app.project_root = g_app.exe_dir.parent_path().parent_path();
+    } else {
+        g_app.project_root = g_app.exe_dir;
+    }
+
+    if (fs::exists(g_app.exe_dir / L"launcher" / L"r4_launcher_prototype.html")) {
+        g_app.launcher_dir = g_app.exe_dir / L"launcher";
+    } else {
+        g_app.launcher_dir = g_app.project_root / L"launcher";
+    }
+
+    g_app.cars_remap_path = g_app.project_root / L"mods" / L"cars_remap.json";
+    if (g_app.project_root != g_app.exe_dir) {
+        g_app.cars_remap_mirror_path = g_app.exe_dir / L"mods" / L"cars_remap.json";
+    }
+    g_app.settings_toml_path = g_app.exe_dir / L"settings.toml";
+    g_app.webview_udf = g_app.exe_dir / L"launcher_cache" / L"webview2";
+}
+
+} // namespace
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        using SetDpiCtxFn = BOOL(WINAPI*)(HANDLE);
+        auto set_dpi = reinterpret_cast<SetDpiCtxFn>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        if (set_dpi) set_dpi(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4)));
+    }
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv) {
+        for (int i = 1; i + 1 < argc; ++i) {
+            if (wcscmp(argv[i], L"--self-test") == 0) {
+                g_app.self_test = true;
+                g_app.self_test_png = argv[i + 1];
+            }
+        }
+        LocalFree(argv);
+    }
+
+    InitPaths();
+    SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = LauncherWndProc;
+    wc.hInstance = hInstance;
+    wc.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(1));
+    wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    wc.hbrBackground = CreateSolidBrush(RGB(11, 14, 20));
+    wc.lpszClassName = L"R4RecompLauncherWnd";
+    RegisterClassExW(&wc);
+
+    UINT dpi = 96;
+    if (user32) {
+        using GetDpiSysFn = UINT(WINAPI*)();
+        auto get_dpi = reinterpret_cast<GetDpiSysFn>(GetProcAddress(user32, "GetDpiForSystem"));
+        if (get_dpi) dpi = get_dpi();
+    }
+    int w = MulDiv(kBaseWidth, (int)dpi, 96);
+    int h = MulDiv(kBaseHeight, (int)dpi, 96);
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int x = work.left + ((work.right - work.left) - w) / 2;
+    int y = work.top + ((work.bottom - work.top) - h) / 2;
+
+    g_app.hwnd = CreateWindowExW(
+        0,
+        wc.lpszClassName,
+        L"Ridge Racer Type 4 — PC Recomp Launcher v0.2.0",
+        WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN,
+        x, y, w, h,
+        nullptr, nullptr, hInstance, nullptr);
+
+    if (!g_app.hwnd) return 1;
+
+    ShowWindow(g_app.hwnd, nCmdShow ? nCmdShow : SW_SHOW);
+    UpdateWindow(g_app.hwnd);
+
+    InitWebView2();
+    SetTimer(g_app.hwnd, kTimerPadPoll, 750, nullptr);
+
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    SDL_Quit();
+    CoUninitialize();
+    return 0;
+}

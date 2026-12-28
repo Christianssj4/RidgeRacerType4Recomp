@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>R4 RECOMP v0.2.0 — PC Native Launcher</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,600;0,700;1,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* Default Theme: Pac Racing Club (Giallo/Arancio R4) */
+      --accent: #facc15;
+      --accent-2: #f97316;
+      --accent-glow: rgba(250, 204, 21, 0.25);
+      --accent-fg: #0b0d12;
+      --bg-outer: #050608;
+      --bg-win: #0b0e14;
+      --bg-sidebar: #0f131c;
+      --bg-panel: #131926;
+      --bg-card: #182030;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    body[data-theme="solvalou"] {
+      --accent: #ef4444;
+      --accent-2: #b91c1c;
+      --accent-glow: rgba(239, 68, 68, 0.28);
+      --accent-fg: #ffffff;
+    }
+    body[data-theme="mappy"] {
+      --accent: #38bdf8;
+      --accent-2: #0284c7;
+      --accent-glow: rgba(56, 189, 248, 0.28);
+      --accent-fg: #07131e;
+    }
+    body[data-theme="dig"] {
+      --accent: #10b981;
+      --accent-2: #059669;
+      --accent-glow: rgba(16, 185, 129, 0.28);
+      --accent-fg: #041c13;
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-outer);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* Racing Grid Background */
+    .launcher-window {
+      width: 1040px;
+      height: 650px;
+      background:
+        radial-gradient(circle at 85% 15%, var(--accent-glow), transparent 45%),
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px),
+        var(--bg-win);
+      background-size: 100% 100%, 28px 28px, 28px 28px, 100% 100%;
+      border: 1px solid rgba(255,255,255,0.14);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(0,0,0,0.6);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* R4 Diagonal Cuts */
+    .r4-cut {
+      clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+    }
+    .r4-cut-sm {
+      clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+    }
+
+    /* Top Borderless Titlebar */
+    .topbar {
+      height: 40px;
+      background: rgba(10, 13, 20, 0.92);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px 0 18px;
+      -webkit-app-region: drag;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'Chakra Petch', sans-serif;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      font-size: 14px;
+    }
+    .brand-stripe {
+      width: 6px;
+      height: 18px;
+      background: var(--accent);
+      transform: skewX(-18deg);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+    .ver-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-family: 'Chakra Petch', sans-serif;
+      letter-spacing: 0.06em;
+    }
+    .win-controls {
+      display: flex;
+      gap: 6px;
+      -webkit-app-region: no-drag;
+    }
+    .win-btn {
+      width: 30px;
+      height: 26px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      transition: all 0.15s ease;
+    }
+    .win-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .win-btn.close:hover { background: #ef4444; color: #fff; }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 230px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 18px 12px 14px;
+      flex-shrink: 0;
+    }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      font-family: 'Chakra Petch', sans-serif;
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.18s ease;
+    }
+    .nav-btn .num {
+      font-size: 12px;
+      opacity: 0.65;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .nav-btn:hover {
+      background: rgba(255,255,255,0.04);
+      color: #fff;
+      transform: translateX(3px);
+    }
+    .nav-btn.active {
+      background: linear-gradient(90deg, var(--accent-glow), rgba(255,255,255,0.03));
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    /* Team Theme Selector */
+    .team-box {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .team-label {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      padding-left: 4px;
+    }
+    .team-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .team-btn {
+      padding: 7px 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .team-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      transform: skewX(-15deg);
+      flex-shrink: 0;
+    }
+    .team-btn:hover { color: #fff; border-color: rgba(255,255,255,0.28); }
+    .team-btn.active {
+      color: #fff;
+      border-color: var(--accent);
+      background: rgba(255,255,255,0.07);
+    }
+
+    /* Content Area */
+    .content {
+      flex: 1;
+      padding: 20px 24px;
+      overflow-y: auto;
+      position: relative;
+    }
+    .content::-webkit-scrollbar { width: 6px; }
+    .content::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); }
+
+    .tab-pane {
+      display: none;
+      animation: slideIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .tab-pane.active { display: block; }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(125deg, rgba(24, 32, 48, 0.95) 0%, rgba(15, 19, 28, 0.95) 60%, var(--accent-glow) 100%);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      padding: 22px 24px;
+      margin-bottom: 18px;
+      position: relative;
+    }
+    .hero-tag {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .hero h1 {
+      margin: 0 0 6px;
+      font-family: 'Chakra Petch', sans-serif;
+      font-style: italic;
+      font-size: 28px;
+      letter-spacing: 0.02em;
+      color: #fff;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      max-width: 620px;
+      line-height: 1.5;
+    }
+
+    /* Quick Cards Grid */
+    .cards-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      padding: 15px 16px;
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+    .card:hover { border-color: rgba(255,255,255,0.22); }
+    .card-kicker {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .card-val {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 17px;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      background: rgba(255,255,255,0.06);
+      color: #fff;
+    }
+    .pill.ok { color: var(--ok); background: rgba(34, 197, 94, 0.12); }
+    .pill.warn { color: var(--warn); background: rgba(245, 158, 11, 0.12); }
+    .pill.accent { color: var(--accent); background: var(--accent-glow); }
+
+    /* Section Headers & Setting Rows */
+    .sec-title {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 20px;
+      font-weight: 700;
+      font-style: italic;
+      margin: 0 0 4px;
+      letter-spacing: 0.03em;
+    }
+    .sec-desc {
+      margin: 0 0 16px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .setting-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .setting-row {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .setting-info h3 {
+      margin: 0 0 3px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .setting-info p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Toggle Switch */
+    .switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #273145;
+      border: 1px solid rgba(255,255,255,0.14);
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .slider:before {
+      content: "";
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      left: 3px;
+      top: 3px;
+      background: #cbd5e1;
+      transition: 0.2s;
+    }
+    .switch input:checked + .slider {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .switch input:checked + .slider:before {
+      transform: translateX(20px);
+      background: var(--accent-fg);
+    }
+
+    /* Range Slider */
+    .range-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 210px;
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .range-val {
+      font-family: 'Chakra Petch', sans-serif;
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--accent);
+      min-width: 48px;
+      text-align: right;
+    }
+
+    /* Car & Music Lists */
+    .car-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .car-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    .car-name {
+      font-family: 'Chakra Petch', sans-serif;
+      font-weight: 700;
+      font-size: 13px;
+      color: #fff;
+      margin-bottom: 3px;
+    }
+    .car-meta { font-size: 11px; color: var(--muted); }
+
+    .track-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .track-row {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+    }
+    .track-row.hidden-track { display: none; }
+    .tag {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      letter-spacing: 0.04em;
+    }
+    .tag.r4 { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+    .tag.ost { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .tag.copy { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+
+    /* Footer */
+    .footer {
+      height: 64px;
+      background: rgba(10, 13, 20, 0.96);
+      border-top: 1px solid var(--border);
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .sync-status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 10px var(--ok);
+    }
+    .launch-btn {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: var(--accent-fg);
+      border: none;
+      padding: 12px 28px;
+      font-family: 'Chakra Petch', sans-serif;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      box-shadow: 0 0 24px var(--accent-glow);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .launch-btn:hover {
+      transform: translateY(-1px) scale(1.02);
+      filter: brightness(1.08);
+    }
+    .launch-btn:active { transform: scale(0.98); }
+  </style>
+</head>
+<body data-theme="pac">
+  <div class="launcher-window">
+    <!-- Custom Borderless Titlebar -->
+    <div class="topbar">
+      <div class="brand">
+        <span class="brand-stripe"></span>
+        <span>RIDGE RACER TYPE 4 — PC RECOMP LAUNCHER</span>
+        <span class="ver-pill r4-cut-sm">v0.2.0</span>
+      </div>
+      <div class="win-controls">
+        <button class="win-btn" title="Riduci a icona" onclick="postBridge('window_minimize')">—</button>
+        <button class="win-btn close" title="Chiudi" onclick="postBridge('window_close')">✕</button>
+      </div>
+    </div>
+
+    <!-- Workspace -->
+    <div class="workspace">
+      <!-- Sidebar -->
+      <aside class="sidebar">
+        <nav class="nav-list">
+          <button class="nav-btn r4-cut-sm active" data-tab="home"><span class="num">01</span> Home</button>
+          <button class="nav-btn r4-cut-sm" data-tab="cars"><span class="num">02</span> Auto &amp; Mod</button>
+          <button class="nav-btn r4-cut-sm" data-tab="graphics"><span class="num">03</span> Grafica &amp; HUD</button>
+          <button class="nav-btn r4-cut-sm" data-tab="controls"><span class="num">04</span> Controlli</button>
+          <button class="nav-btn r4-cut-sm" data-tab="music"><span class="num">05</span> Musica &amp; OST</button>
+        </nav>
+
+        <div class="team-box">
+          <div class="team-label">Tema Scuderia</div>
+          <div class="team-grid">
+            <button class="team-btn r4-cut-sm active" data-set-theme="pac">
+              <span class="team-dot" style="background:#facc15"></span>PAC
+            </button>
+            <button class="team-btn r4-cut-sm" data-set-theme="solvalou">
+              <span class="team-dot" style="background:#ef4444"></span>SOLVALOU
+            </button>
+            <button class="team-btn r4-cut-sm" data-set-theme="mappy">
+              <span class="team-dot" style="background:#38bdf8"></span>MAPPY
+            </button>
+            <button class="team-btn r4-cut-sm" data-set-theme="dig">
+              <span class="team-dot" style="background:#10b981"></span>DIG
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Content -->
+      <main class="content">
+        <!-- 01 HOME -->
+        <section class="tab-pane active" id="tab-home">
+          <div class="hero r4-cut">
+            <div class="hero-tag">Major Update v0.2.0 • Isolato da v0.1.5</div>
+            <h1>Pronto per scendere in pista.</h1>
+            <p>Renderer nativo PC, fix Ultrawide e Split-Screen, controlli moderni con supporto DualSense e gestione completa di auto crossover e soundtrack in tempo reale.</p>
+          </div>
+
+          <div class="cards-3">
+            <div class="card r4-cut-sm">
+              <div class="card-kicker">Parco Auto</div>
+              <div class="card-val" id="home-cars-status">Crossover Pack (15)</div>
+              <div class="card-sub">Copertura 100% Grand Prix + 8 Preset attivi via <code>cars_remap.json</code>.</div>
+            </div>
+            <div class="card r4-cut-sm">
+              <div class="card-kicker">Audio / Streamer Mode</div>
+              <div class="card-val" id="home-audio-status">YouTube Safe: ON</div>
+              <div class="card-sub">Esclude automaticamente le tracce <code>[CROSSOVER - COPYRIGHT]</code>.</div>
+            </div>
+            <div class="card r4-cut-sm">
+              <div class="card-kicker">Controller Rilevato</div>
+              <div class="card-val" id="home-pad-status">DualSense HID</div>
+              <div class="card-sub" id="home-pad-sub">R2/L2 paralleli attivi • Grilletti adattivi: OFF.</div>
+            </div>
+          </div>
+
+          <div class="status-strip r4-cut-sm">
+            <div>Core: <strong style="color:#fff">NTSC 60 FPS + Testi IT</strong> • Renderer: <strong style="color:#fff">Nativo PC (Perspective-Correct)</strong></div>
+            <span class="pill ok">PRONTO AL LANCIO</span>
+          </div>
+        </section>
+
+        <!-- 02 AUTO & MOD -->
+        <section class="tab-pane" id="tab-cars">
+          <h2 class="sec-title">02 // Parco Auto &amp; Mod</h2>
+          <p class="sec-desc">Scegli tra parco auto originale PS1 o il Crossover Pack (15 veicoli mappati su tutti gli slot).</p>
+
+          <div class="setting-list">
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Attiva Crossover Pack (15 Auto + 100% Grand Prix)</h3>
+                <p>Sostituisce gli 8 Preset e l'intero roster Grand Prix leggendo i modelli da <code>mods/cars/</code>.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-crossover" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Tinta Dinamica Scuderia</h3>
+                <p>Adatta livrea e colori delle auto crossover al team scelto (PRC, RTS, MMM, DRT).</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-tint" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+          </div>
+
+          <div class="car-grid">
+            <div class="car-item r4-cut-sm"><div class="car-name">Toyota AE86 Trueno</div><div class="car-meta">Slot Drift • Initial D</div></div>
+            <div class="car-item r4-cut-sm"><div class="car-name">BMW M3 GTR (E46)</div><div class="car-meta">Slot Grip • NFS Most Wanted</div></div>
+            <div class="car-item r4-cut-sm"><div class="car-name">Quadra Turbo-R V-Tech</div><div class="car-meta">Slot Drift • Cyberpunk 2077</div></div>
+            <div class="car-item r4-cut-sm"><div class="car-name">Hornet #41</div><div class="car-meta">Slot Arcade • Daytona USA</div></div>
+            <div class="car-item r4-cut-sm"><div class="car-name">M12 Warthog</div><div class="car-meta">Slot Special • Halo</div></div>
+            <div class="car-item r4-cut-sm"><div class="car-name">Feisar AG-Craft</div><div class="car-meta">Hover / No-Wheels • WipEout</div></div>
+          </div>
+        </section>
+
+        <!-- 03 GRAFICA & HUD -->
+        <section class="tab-pane" id="tab-graphics">
+          <h2 class="sec-title">03 // Grafica, Renderer Nativo &amp; HUD</h2>
+          <p class="sec-desc">Impostazioni di rendering PC nativo, ancoraggio HUD Ultrawide e inquadratura Split-Screen.</p>
+
+          <div class="setting-list">
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Renderer Nativo PC (Anti-Warping Texture PS1) <span class="pill accent">PRIORITARIO</span></h3>
+                <p>Elimina la distorsione affine delle linee a distanza e gestisce la draw distance nativa senza rompere lo Split-Screen.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-native-render" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Ancoraggio HUD Ultrawide (21:9 / 32:9)</h3>
+                <p>Ancora tachimetro e posizioni ai bordi dello schermo senza stretching dell'interfaccia.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-uw-anchor" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Margine Sicuro HUD (<code>safe_margin_px</code>)</h3>
+                <p>Distanza in pixel degli elementi HUD dai bordi laterali in modalità Ultrawide.</p>
+              </div>
+              <div class="range-wrap">
+                <input type="range" id="cfg-safe-margin" min="0" max="120" value="32" oninput="syncConfig()">
+                <span class="range-val" id="val-safe-margin">32 px</span>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Telecamera Split-Screen — Distanza / FOV</h3>
+                <p>Mantiene l'auto intera ben inquadrata in terza persona durante le gare a schermo condiviso.</p>
+              </div>
+              <div class="range-wrap">
+                <input type="range" id="cfg-split-fov" min="55" max="85" value="68" oninput="syncConfig()">
+                <span class="range-val" id="val-split-fov">68°</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 04 CONTROLLI -->
+        <section class="tab-pane" id="tab-controls">
+          <h2 class="sec-title">04 // Controlli &amp; DualSense</h2>
+          <p class="sec-desc">Fix input Grand Prix, grilletti analogici moderni e supporto sperimentale PS5 DualSense.</p>
+
+          <div class="setting-list">
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Fix Tasti Croce / Cerchio nel Grand Prix</h3>
+                <p>Risolve il conflitto di conferma/annulla nei menu della modalità Grand Prix.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-gp-fix" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Grilletti Analogici R2 / L2 in Parallelo</h3>
+                <p>Acceleratore e freno sui grilletti analogici affiancati ai tasti classici, senza forzare il cambio manuale.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-triggers" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Grilletti Adattivi DualSense <span class="pill warn">SPERIMENTALE</span></h3>
+                <p>Resistenza dinamica via HID su R2/L2 in frenata e derapata (<code>dualsense_adaptive_triggers</code>, OFF di default).</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-dualsense" onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+          </div>
+        </section>
+
+        <!-- 05 MUSICA & OST -->
+        <section class="tab-pane" id="tab-music">
+          <h2 class="sec-title">05 // Musica Pre-Gara &amp; Streamer Mode</h2>
+          <p class="sec-desc">Gestisci le tracce in <code>mods/music/</code> e filtra in un click i brani protetti da copyright.</p>
+
+          <div class="setting-list">
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>YouTube Streamer Mode (<code>hide_copyright_tracks_in_streamer_mode</code>)</h3>
+                <p>Nasconde ed esclude automaticamente tutte le tracce marcate <code>[CROSSOVER - COPYRIGHT]</code>.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-streamer" checked onchange="syncConfig()"><span class="slider"></span></label>
+            </div>
+          </div>
+
+          <div class="track-list" id="track-list">
+            <div class="track-row r4-cut-sm" data-type="r4">
+              <span>Pearl Blue Soul — Kohta Takahashi</span>
+              <span class="tag r4">[ORIGINALE R4]</span>
+            </div>
+            <div class="track-row r4-cut-sm" data-type="r4">
+              <span>Move Me — Kohta Takahashi</span>
+              <span class="tag r4">[ORIGINALE R4]</span>
+            </div>
+            <div class="track-row r4-cut-sm" data-type="ost">
+              <span>Sky High (Daytona USA Tribute)</span>
+              <span class="tag ost">[CROSSOVER - OST]</span>
+            </div>
+            <div class="track-row r4-cut-sm" data-type="ost">
+              <span>Night City Drift Synth</span>
+              <span class="tag ost">[CROSSOVER - OST]</span>
+            </div>
+            <div class="track-row r4-cut-sm" data-type="copy">
+              <span>Deja Vu (Eurobeat Licensed Track)</span>
+              <span class="tag copy">[CROSSOVER - COPYRIGHT]</span>
+            </div>
+            <div class="track-row r4-cut-sm" data-type="copy">
+              <span>Nine Thou (NFS Most Wanted Licensed)</span>
+              <span class="tag copy">[CROSSOVER - COPYRIGHT]</span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="sync-status">
+        <span class="sync-dot" id="sync-dot"></span>
+        <span id="sync-text">Sincronizzato con <code>mods/cars_remap.json</code></span>
+      </div>
+      <button class="launch-btn r4-cut-sm" onclick="launchGame()">AVVIA R4 RECOMP ▶</button>
+    </footer>
+  </div>
+
+  <script>
+    // Tab switching
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Team theme switching
+    let currentTheme = 'pac';
+    let bridgeReady = !(window.chrome && window.chrome.webview);
+    let extraFields = {
+      perspective_correct_textures: true,
+      ntsc_60fps_it_text: true,
+      splitscreen_cam_distance: 1.15,
+      cover_full_grand_prix: true,
+      pre_race_selector_enabled: true
+    };
+    let lastPadStatus = { connected: false, name: 'Nessun controller' };
+
+    document.querySelectorAll('.team-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.team-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTheme = btn.dataset.setTheme;
+        document.body.setAttribute('data-theme', currentTheme);
+        syncConfig();
+      });
+    });
+
+    // Fallback Win32 window drag on topbar
+    const topbarEl = document.querySelector('.topbar');
+    if (topbarEl) {
+      topbarEl.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && !e.target.closest('.win-controls')) {
+          postBridge('window_drag');
+        }
+      });
+    }
+
+    function buildConfigObject() {
+      const nativeRender = document.getElementById('cfg-native-render').checked;
+      return {
+        version: "0.2.0",
+        launcher_theme: currentTheme,
+        renderer: {
+          native_pc_renderer: nativeRender,
+          perspective_correct_textures: nativeRender,
+          ntsc_60fps_it_text: extraFields.ntsc_60fps_it_text,
+          ultrawide_anchor: document.getElementById('cfg-uw-anchor').checked,
+          safe_margin_px: parseInt(document.getElementById('cfg-safe-margin').value, 10),
+          splitscreen_cam_distance: extraFields.splitscreen_cam_distance,
+          splitscreen_cam_fov: parseInt(document.getElementById('cfg-split-fov').value, 10)
+        },
+        controls: {
+          fix_gp_cross_circle: document.getElementById('cfg-gp-fix').checked,
+          parallel_l2_r2_triggers: document.getElementById('cfg-triggers').checked,
+          dualsense_adaptive_triggers: document.getElementById('cfg-dualsense').checked
+        },
+        cars: {
+          crossover_pack_enabled: document.getElementById('cfg-crossover').checked,
+          apply_team_tint: document.getElementById('cfg-tint').checked,
+          cover_full_grand_prix: extraFields.cover_full_grand_prix
+        },
+        audio: {
+          pre_race_selector_enabled: extraFields.pre_race_selector_enabled,
+          hide_copyright_tracks_in_streamer_mode: document.getElementById('cfg-streamer').checked
+        }
+      };
+    }
+
+    function applyControllerStatus(pad) {
+      if (!pad) return;
+      lastPadStatus = pad;
+      const padEl = document.getElementById('home-pad-status');
+      if (padEl && pad.name) {
+        padEl.textContent = pad.name;
+      }
+    }
+
+    function refreshUI(cfg) {
+      document.getElementById('val-safe-margin').textContent = cfg.renderer.safe_margin_px + ' px';
+      document.getElementById('val-split-fov').textContent = cfg.renderer.splitscreen_cam_fov + '°';
+      document.getElementById('home-cars-status').textContent = cfg.cars.crossover_pack_enabled ? 'Crossover Pack (15)' : 'Originale PS1';
+      document.getElementById('home-audio-status').textContent = cfg.audio.hide_copyright_tracks_in_streamer_mode ? 'YouTube Safe: ON' : 'Tutte le tracce';
+      document.getElementById('home-pad-sub').textContent =
+        (cfg.controls.parallel_l2_r2_triggers ? 'R2/L2 paralleli attivi' : 'Tasti classici') +
+        ' • Grilletti adattivi: ' + (cfg.controls.dualsense_adaptive_triggers ? 'ON' : 'OFF') + '.';
+
+      document.querySelectorAll('#track-list .track-row[data-type="copy"]').forEach(row => {
+        row.classList.toggle('hidden-track', cfg.audio.hide_copyright_tracks_in_streamer_mode);
+      });
+    }
+
+    function applyConfigToDOM(cfg) {
+      if (!cfg) return;
+      currentTheme = cfg.launcher_theme || 'pac';
+      document.body.setAttribute('data-theme', currentTheme);
+      document.querySelectorAll('.team-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.setTheme === currentTheme);
+      });
+
+      if (cfg.renderer) {
+        if (typeof cfg.renderer.native_pc_renderer === 'boolean')
+          document.getElementById('cfg-native-render').checked = cfg.renderer.native_pc_renderer;
+        if (typeof cfg.renderer.ultrawide_anchor === 'boolean')
+          document.getElementById('cfg-uw-anchor').checked = cfg.renderer.ultrawide_anchor;
+        if (typeof cfg.renderer.safe_margin_px === 'number')
+          document.getElementById('cfg-safe-margin').value = cfg.renderer.safe_margin_px;
+        if (typeof cfg.renderer.splitscreen_cam_fov === 'number')
+          document.getElementById('cfg-split-fov').value = cfg.renderer.splitscreen_cam_fov;
+        if (typeof cfg.renderer.ntsc_60fps_it_text === 'boolean')
+          extraFields.ntsc_60fps_it_text = cfg.renderer.ntsc_60fps_it_text;
+        if (typeof cfg.renderer.splitscreen_cam_distance === 'number')
+          extraFields.splitscreen_cam_distance = cfg.renderer.splitscreen_cam_distance;
+      }
+      if (cfg.controls) {
+        if (typeof cfg.controls.fix_gp_cross_circle === 'boolean')
+          document.getElementById('cfg-gp-fix').checked = cfg.controls.fix_gp_cross_circle;
+        if (typeof cfg.controls.parallel_l2_r2_triggers === 'boolean')
+          document.getElementById('cfg-triggers').checked = cfg.controls.parallel_l2_r2_triggers;
+        if (typeof cfg.controls.dualsense_adaptive_triggers === 'boolean')
+          document.getElementById('cfg-dualsense').checked = cfg.controls.dualsense_adaptive_triggers;
+      }
+      if (cfg.cars) {
+        if (typeof cfg.cars.crossover_pack_enabled === 'boolean')
+          document.getElementById('cfg-crossover').checked = cfg.cars.crossover_pack_enabled;
+        if (typeof cfg.cars.apply_team_tint === 'boolean')
+          document.getElementById('cfg-tint').checked = cfg.cars.apply_team_tint;
+        if (typeof cfg.cars.cover_full_grand_prix === 'boolean')
+          extraFields.cover_full_grand_prix = cfg.cars.cover_full_grand_prix;
+      }
+      if (cfg.audio) {
+        if (typeof cfg.audio.hide_copyright_tracks_in_streamer_mode === 'boolean')
+          document.getElementById('cfg-streamer').checked = cfg.audio.hide_copyright_tracks_in_streamer_mode;
+        if (typeof cfg.audio.pre_race_selector_enabled === 'boolean')
+          extraFields.pre_race_selector_enabled = cfg.audio.pre_race_selector_enabled;
+      }
+      refreshUI(buildConfigObject());
+    }
+
+    function syncConfig() {
+      const cfg = buildConfigObject();
+      refreshUI(cfg);
+      if (!bridgeReady) return;
+
+      const syncText = document.getElementById('sync-text');
+      syncText.innerHTML = 'Salvato in <code>mods/cars_remap.json</code> (' + new Date().toLocaleTimeString('it-IT') + ')';
+      postBridge('save_config', cfg);
+    }
+
+    function postBridge(action, payload = null) {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage({ action, payload });
+      }
+    }
+
+    function launchGame() {
+      const cfg = buildConfigObject();
+      postBridge('launch_recomp', cfg);
+      const syncText = document.getElementById('sync-text');
+      syncText.innerHTML = '<strong style="color:var(--accent)">Avvio R4 Recomp v0.2.0 in corso...</strong>';
+    }
+
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.addEventListener('message', (ev) => {
+        try {
+          const msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+          if (!msg || !msg.action) return;
+          if (msg.action === 'init_state' && msg.payload) {
+            if (msg.payload.config) applyConfigToDOM(msg.payload.config);
+            if (msg.payload.controller) applyControllerStatus(msg.payload.controller);
+            bridgeReady = true;
+            document.getElementById('sync-dot').style.background = 'var(--ok)';
+            document.getElementById('sync-text').innerHTML = 'Sincronizzato con <code>mods/cars_remap.json</code>';
+          } else if (msg.action === 'config_saved' && msg.payload) {
+            const t = msg.payload.time || new Date().toLocaleTimeString('it-IT');
+            document.getElementById('sync-text').innerHTML = 'Salvato in <code>mods/cars_remap.json</code> (' + t + ')';
+          } else if (msg.action === 'controller_update' && msg.payload) {
+            applyControllerStatus(msg.payload);
+          } else if (msg.action === 'launch_status' && msg.payload) {
+            const syncText = document.getElementById('sync-text');
+            if (msg.payload.ok === false) {
+              syncText.innerHTML = '<strong style="color:var(--danger)">' + (msg.payload.message || 'Errore avvio') + '</strong>';
+            }
+          }
+        } catch (err) {
+          console.error('Bridge message error:', err);
+        }
+      });
+      refreshUI(buildConfigObject());
+      postBridge('renderer_ready');
+    } else {
+      syncConfig();
+    }
+  </script>
+</body>
+</html>
