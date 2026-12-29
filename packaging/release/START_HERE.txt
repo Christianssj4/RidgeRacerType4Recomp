@@ -1,21 +1,14 @@
-Ridge Racer Type 4 (Europe) @VERSION@
+Ridge Racer Type 4 (Europe) — Port PC Nativo v0.2.0 (SCES-01706)
+=====================================================================
 
-Avvia Ridge_Racer_Type_4__Europe_.exe su Windows (oppure l'AppImage su Linux) e seleziona la tua
-copia legale di Ridge Racer Type 4 (Europe) [SCES-01706] quando richiesto dal launcher.
-Nessun disco del gioco o BIOS Sony retail è incluso. OpenBIOS è già integrato.
+AVVIO RAPIDO:
+1. Avvia "R4_Launcher.exe" nella cartella principale.
+2. Al primo avvio il launcher applica automaticamente il profilo ottimale
+   (1920x1080 senza bordi, 16:9, 4x, FXAA + FSR1, xBR, lingua italiana).
+3. Seleziona la tua copia legale di Ridge Racer Type 4 (Europe)
+   (.cue + .bin, .iso, o .chd) e premi "AVVIA R4 RECOMP".
 
-Configurazione iniziale già pronta all'uso (personalizzabile nel launcher):
-- Lingua italiana, finestra senza bordi 1920x1080, massimo FPS consentito (input lag minimo).
-- Widescreen adattivo nativo (4:3, 16:9, 2K, 4K, 21:9 3440x1440, 32:9 3840x1080).
-- Pacchetto Texture, Font e HUD HD (4x) integrato e attivo automaticamente in OpenGL (zero-thrash).
-- Overlay menu/FMV/caricamento di R4.BIN precompilati staticamente in codice nativo (AOT).
-- Modalità 2 Giocatori Split-Screen potenziata (cache PVS a 4 slot + clock virtuale 3x attivo solo in gara).
-- Distanza Visiva Doppia (~2x originale PS1, massima) con profilo "Leggera" per PC datati.
-- Telecamera Terza Persona leggermente allontanata (+12%), personalizzabile dal launcher.
-- Comandi Menu Europei (X = Conferma nei menu/pausa, X = Acceleratore in gara).
-- Menu moderno in gioco con il tasto Esc (Riprendi / Torna al launcher / Esci).
-
-Su PC di generazione precedente (es. GPU 4 GB VRAM) puoi impostare la Risoluzione Interna
-a 2x/4x e la Distanza Visiva su "Leggera" dalla pagina Mod e Impostazioni.
-
-Conserva la cartella dei salvataggi (memory card) e settings.toml quando aggiorni l'app.
+AGGIORNAMENTI:
+- Se aggiorni da v0.1.5 o da una versione precedente tramite RecompLauncher
+  o estraendo il nuovo archivio sopra la cartella esistente, i salvataggi
+  (saves/), il disco selezionato e le impostazioni vengono preservati.

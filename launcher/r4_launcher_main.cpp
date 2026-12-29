@@ -87,6 +87,9 @@ struct LauncherApp {
     std::wstring self_test_png;
     bool self_test_triggered = false;
     bool dump_controllers = false;
+    bool direct_play = false;
+    bool ignore_dev_fallback = false;
+    std::string cli_disc_path;
 };
 
 static LauncherApp g_app;
@@ -213,21 +216,50 @@ static json11::Json DefaultCarsRemapJson() {
     };
 }
 
+static json11::Json MergeJsonObjects(const json11::Json& base, const json11::Json& over) {
+    if (!base.is_object() || !over.is_object()) return over.is_null() ? base : over;
+    json11::Json::object out = base.object_items();
+    for (const auto& kv : over.object_items()) {
+        auto it = out.find(kv.first);
+        if (it != out.end() && it->second.is_object() && kv.second.is_object()) {
+            it->second = MergeJsonObjects(it->second, kv.second);
+        } else if (it != out.end() && it->second.is_bool() && kv.second.is_string()) {
+            const std::string& s = kv.second.string_value();
+            if (s == "true") it->second = true;
+            else if (s == "false") it->second = false;
+            else it->second = kv.second;
+        } else if (it != out.end() && it->second.is_number() && kv.second.is_string()) {
+            char* end = nullptr;
+            double v = std::strtod(kv.second.string_value().c_str(), &end);
+            if (end != kv.second.string_value().c_str() && *end == '\0') {
+                it->second = (it->second.int_value() == it->second.number_value() && kv.second.string_value().find('.') == std::string::npos)
+                    ? json11::Json((int)v) : json11::Json(v);
+            } else {
+                it->second = kv.second;
+            }
+        } else {
+            out[kv.first] = kv.second;
+        }
+    }
+    return json11::Json(out);
+}
+
 static json11::Json LoadCarsRemapJson() {
+    json11::Json base = DefaultCarsRemapJson();
     std::string raw = ReadFileUtf8(g_app.cars_remap_path);
     if (raw.empty() && !g_app.cars_remap_mirror_path.empty()) {
         raw = ReadFileUtf8(g_app.cars_remap_mirror_path);
     }
-    if (raw.empty()) return DefaultCarsRemapJson();
+    if (raw.empty()) return base;
     std::string err;
     auto parsed = json11::Json::parse(raw, err);
     if (!err.empty() || !parsed.is_object()) {
-        return DefaultCarsRemapJson();
+        return base;
     }
-    if (parsed["disc_cue_path"].is_string()) {
+    if (parsed["disc_cue_path"].is_string() && !parsed["disc_cue_path"].string_value().empty()) {
         g_app.disc_cue_path = parsed["disc_cue_path"].string_value();
     }
-    return parsed;
+    return MergeJsonObjects(base, parsed);
 }
 
 static std::string PrettyJson(const json11::Json& j, int indent = 0) {
@@ -447,6 +479,11 @@ static bool SaveCarsRemapConfig(const json11::Json& payload) {
     }
     SyncSettingsToml(json11::Json(obj));
     SyncModsStateToml(json11::Json(obj));
+    if (!g_app.disc_cue_path.empty()) {
+        std::string disc_fwd = g_app.disc_cue_path;
+        for (char& ch : disc_fwd) if (ch == '\\') ch = '/';
+        (void)WriteFileAtomicUtf8(g_app.exe_dir / L"disc.cfg", disc_fwd + "\n");
+    }
     return ok;
 }
 
@@ -580,15 +617,71 @@ static bool IsNTSCUsaDisc(const fs::path& p) {
     return false;
 }
 
+static std::wstring ReadLegacyDiscPath() {
+    std::error_code ec;
+    // 1. Check disc.cfg (v0.1.5 / psxrecomp sidecar)
+    std::string disc_cfg = ReadFileUtf8(g_app.exe_dir / L"disc.cfg");
+    if (!disc_cfg.empty()) {
+        std::istringstream ss(disc_cfg);
+        std::string line;
+        while (std::getline(ss, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+            size_t start = 0;
+            while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) ++start;
+            line = line.substr(start);
+            if (line.empty()) continue;
+            fs::path p = Utf8ToWide(line);
+            if (p.is_relative()) p = g_app.exe_dir / p;
+            if (fs::exists(p, ec)) return p.wstring();
+            break;
+        }
+    }
+    // 2. Check settings.toml [disc] path
+    std::string st = ReadFileUtf8(g_app.settings_toml_path);
+    if (!st.empty()) {
+        std::istringstream ss(st);
+        std::string line;
+        bool in_disc = false;
+        while (std::getline(ss, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+            if (line.empty()) continue;
+            if (line.front() == '[') {
+                in_disc = (line.find("[disc]") == 0);
+                continue;
+            }
+            if (in_disc) {
+                size_t eq = line.find('=');
+                if (eq != std::string::npos) {
+                    std::string k = line.substr(0, eq);
+                    while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+                    if (k == "path") {
+                        std::string v = line.substr(eq + 1);
+                        size_t q1 = v.find('"');
+                        size_t q2 = v.rfind('"');
+                        if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1) {
+                            std::string raw_p = v.substr(q1 + 1, q2 - q1 - 1);
+                            fs::path p = Utf8ToWide(raw_p);
+                            if (p.is_relative()) p = g_app.exe_dir / p;
+                            if (fs::exists(p, ec)) return p.wstring();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return {};
+}
+
 static std::wstring FindBestSces01706Cue() {
     const fs::path candidates[3] = {
         g_app.exe_dir / L"disc" / L"Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue",
         g_app.project_root / L"disc" / L"Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue",
         fs::path(L"F:/Users/DESKTOP-SIMKNUR/giochi emulatore/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It)/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It)/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue")
     };
-    for (const auto& c : candidates) {
+    const int limit = g_app.ignore_dev_fallback ? 2 : 3;
+    for (int i = 0; i < limit; ++i) {
         std::error_code ec;
-        if (fs::exists(c, ec)) return c.wstring();
+        if (fs::exists(candidates[i], ec)) return candidates[i].wstring();
     }
     const fs::path search_dirs[2] = { g_app.exe_dir / L"disc", g_app.project_root / L"disc" };
     for (const auto& dir : search_dirs) {
@@ -615,6 +708,14 @@ static std::wstring FindDiscCuePath() {
             }
             return saved.wstring();
         }
+    }
+    std::wstring legacy = ReadLegacyDiscPath();
+    if (!legacy.empty()) {
+        if (IsNTSCUsaDisc(fs::path(legacy))) {
+            std::wstring sces = FindBestSces01706Cue();
+            if (!sces.empty()) return sces;
+        }
+        return legacy;
     }
     return FindBestSces01706Cue();
 }
@@ -1098,6 +1199,34 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
                 ++i;
             } else if (wcscmp(argv[i], L"--dump-controllers") == 0) {
                 g_app.dump_controllers = true;
+            } else if (wcscmp(argv[i], L"--play") == 0) {
+                g_app.direct_play = true;
+            } else if (wcscmp(argv[i], L"--no-dev-disc-fallback") == 0) {
+                g_app.ignore_dev_fallback = true;
+            } else if ((wcscmp(argv[i], L"--disc") == 0 || wcscmp(argv[i], L"--game") == 0) && i + 1 < argc) {
+                fs::path p(argv[++i]);
+                if (_wcsicmp(p.extension().c_str(), L".bin") == 0) {
+                    fs::path cue = p;
+                    cue.replace_extension(L".cue");
+                    if (fs::exists(cue)) p = cue;
+                }
+                g_app.cli_disc_path = ForwardSlashes(p);
+            } else if (wcsncmp(argv[i], L"--disc=", 7) == 0) {
+                fs::path p(argv[i] + 7);
+                if (_wcsicmp(p.extension().c_str(), L".bin") == 0) {
+                    fs::path cue = p;
+                    cue.replace_extension(L".cue");
+                    if (fs::exists(cue)) p = cue;
+                }
+                g_app.cli_disc_path = ForwardSlashes(p);
+            } else if (wcsncmp(argv[i], L"--game=", 7) == 0) {
+                fs::path p(argv[i] + 7);
+                if (_wcsicmp(p.extension().c_str(), L".bin") == 0) {
+                    fs::path cue = p;
+                    cue.replace_extension(L".cue");
+                    if (fs::exists(cue)) p = cue;
+                }
+                g_app.cli_disc_path = ForwardSlashes(p);
             }
         }
         LocalFree(argv);
@@ -1110,6 +1239,60 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT_CORRELATE_XINPUT, "0");
     SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+
+    {
+        json11::Json boot_cfg = LoadCarsRemapJson();
+        if (!g_app.cli_disc_path.empty()) {
+            g_app.disc_cue_path = g_app.cli_disc_path;
+        } else if (g_app.disc_cue_path.empty()) {
+            std::wstring leg = ReadLegacyDiscPath();
+            if (!leg.empty()) g_app.disc_cue_path = ForwardSlashes(fs::path(leg));
+        }
+        std::error_code ec;
+        const bool missing_configs = !fs::exists(g_app.cars_remap_path, ec) ||
+                                     !fs::exists(g_app.settings_toml_path, ec) ||
+                                     !fs::exists(g_app.exe_dir / L"mods" / L"state.toml", ec);
+        if (missing_configs || !g_app.cli_disc_path.empty() || g_app.direct_play) {
+            SaveCarsRemapConfig(boot_cfg);
+        }
+    }
+
+    if (g_app.direct_play) {
+        fs::path game_exe = FindRuntimeExe();
+        if (game_exe.empty()) {
+            SDL_Quit();
+            CoUninitialize();
+            return 2;
+        }
+        std::wstring cue_path = FindDiscCuePath();
+        if (cue_path.empty()) {
+            cue_path = PromptForDiscCue(nullptr);
+            if (cue_path.empty()) {
+                SDL_Quit();
+                CoUninitialize();
+                return 20;
+            }
+            g_app.disc_cue_path = ForwardSlashes(fs::path(cue_path));
+            SaveCarsRemapConfig(LoadCarsRemapJson());
+        }
+        std::wstring cmd = L"\"" + game_exe.wstring() + L"\" --no-launcher --disc \"" + cue_path + L"\"";
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        std::vector<wchar_t> cmd_mut(cmd.begin(), cmd.end());
+        cmd_mut.push_back(L'\0');
+        DWORD exit_code = 1;
+        if (CreateProcessW(nullptr, cmd_mut.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                           g_app.exe_dir.c_str(), &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            GetExitCodeProcess(pi.hProcess, &exit_code);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        SDL_Quit();
+        CoUninitialize();
+        return (int)exit_code;
+    }
 
     if (g_app.dump_controllers) {
         PadStatus st = DetectController();
