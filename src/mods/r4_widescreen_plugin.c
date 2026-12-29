@@ -350,6 +350,9 @@ static const PsxMenuProvider s_r4_menu_provider = {
 #define R4_ADDR_PAUSE_FLAG    0x800AC6E0u
 #define R4_ADDR_INPUT_MODE    0x800AD504u
 #define R4_ADDR_RACE_PHASE    0x800FF6B0u
+#define R4_ADDR_STATE_MAJOR   0x800F4C6Au
+#define R4_ADDR_STATE_MINOR   0x800F3A26u
+#define R4_ADDR_RACE_MODE     0x800F4D44u
 #define R4_ADDR_KEYBINDS      0x800F2F78u
 #define R4_ADDR_PAD_ARRAY     0x800F3A38u
 
@@ -367,8 +370,6 @@ static uint32_t s_vblank_tick = 0;
 static uint32_t s_last_race_clock_vblank = 0;
 static uint32_t s_prev_race_clock = 0;
 static int s_race_clock_active = 0;
-static uint32_t s_last_live_car_poll_vblank = 0;
-static int s_live_car_poll_active = 0;
 static int s_gcs_gate_open = 0;
 static int s_dd_is_split_screen = 0;
 
@@ -414,11 +415,6 @@ static void r4_on_vblank(void) {
         s_dd_is_split_screen = 0;
     }
 
-    if (s_live_car_poll_active &&
-        (uint32_t)(s_vblank_tick - s_last_live_car_poll_vblank) > 4u) {
-        s_live_car_poll_active = 0;
-    }
-
     r4_apply_splitscreen_fov_to_ram();
 
     /* Defensive reset: cycle-scale gate must never stay open outside 0x80060C70..0x80060D04. */
@@ -432,17 +428,21 @@ static void r4_on_driving_tick(struct CPUState *cpu, uint32_t address) {
     s_race_clock_active = 1;
 }
 
-static void r4_on_live_car_poll(struct CPUState *cpu, uint32_t address) {
-    (void)cpu;
-    (void)address;
-    s_last_live_car_poll_vblank = s_vblank_tick;
-    s_live_car_poll_active = 1;
+static int r4_is_driving_minor_state(uint16_t minor) {
+    /* Exhaustive active unpaused driving states in major[1] (0x8009E89C):
+     *   22 = Grand Prix, 38 = 2P VS Battle, 47 = Link Battle,
+     *   53 = Time Attack, 82 = Extra Trial.
+     * Pressing START transitions immediately to minor+1 / Pause Menu. */
+    return (minor == 22u || minor == 38u || minor == 47u ||
+            minor == 53u || minor == 82u) ? 1 : 0;
 }
 
 static int r4_is_live_player_driving(void) {
-    if (!s_live_car_poll_active) return 0;
-    if ((uint32_t)(s_vblank_tick - s_last_live_car_poll_vblank) > 4u) return 0;
+    if (psx_mod_read_half(R4_ADDR_STATE_MAJOR) != 1u) return 0;
+    if (!r4_is_driving_minor_state(psx_mod_read_half(R4_ADDR_STATE_MINOR))) return 0;
+    if (psx_mod_read_word(R4_ADDR_PAUSE_FLAG) != 0u) return 0;
     if (psx_mod_read_word(R4_ADDR_INPUT_MODE) == 2u) return 0;
+    if ((int16_t)psx_mod_read_half(R4_ADDR_RACE_MODE) == 4) return 0;
     uint32_t phase = psx_mod_read_word(R4_ADDR_RACE_PHASE);
     return (phase >= 1u && phase <= 3u) ? 1 : 0;
 }
@@ -477,7 +477,7 @@ static int r4_pad_transform(const PSXModPadFrame *frame, PSXModPadOutput *out) {
 
         uint32_t port = (frame->player & 1u);
         uint32_t dev_class = psx_mod_read_word(R4_ADDR_PAD_ARRAY + port * 92u + 16u);
-        uint32_t sub_off = (dev_class == 1u) ? 16u : 0u;
+        uint32_t sub_off = (dev_class == 1u) ? 16u : ((dev_class == 2u) ? 32u : 0u);
         uint32_t kb = R4_ADDR_KEYBINDS + port * 48u + sub_off;
         uint16_t r4_acc = psx_mod_read_half(kb + 4u);
         uint16_t r4_brk = psx_mod_read_half(kb + 6u);
@@ -523,8 +523,6 @@ static void r4_core_state_reset(void) {
     s_vblank_tick = 0;
     s_last_race_clock_vblank = 0;
     s_prev_race_clock = 0;
-    s_last_live_car_poll_vblank = 0;
-    s_live_car_poll_active = 0;
     s_gcs_gate_open = 0;
     s_dd_is_split_screen = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
@@ -886,8 +884,6 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
         "sces-01706.widescreen", r4_on_vblank);
     (void)psx_mod_register_function_entry_plugin(
         "sces-01706.widescreen", 0x80033BE4u, r4_on_driving_tick);
-    (void)psx_mod_register_instruction_plugin(
-        "sces-01706.widescreen", 0x80029740u, 0x3C02800Fu, r4_on_live_car_poll);
     (void)psx_mod_register_session_reset_plugin(
         "sces-01706.widescreen", r4_core_state_reset);
     (void)psx_mod_register_savestate_plugin(

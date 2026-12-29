@@ -39,7 +39,6 @@ mod_function_entry_funcs = [
   "0x80060C70",
 ]
 mod_instruction_sites = [
-  "0x80029740",
   "0x80033EB4",
   "0x80060D04",
 ]
