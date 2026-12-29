@@ -216,7 +216,10 @@ static std::string PrettyJson(const json11::Json& j, int indent = 0) {
 }
 
 static void SyncSettingsToml(const json11::Json& cfg) {
-    const bool native_pc = cfg["renderer"]["native_pc_renderer"].bool_value();
+    const bool native_pc = cfg["renderer"]["native_pc_renderer"].is_bool()
+        ? cfg["renderer"]["native_pc_renderer"].bool_value() : true;
+    const bool persp_tex = cfg["renderer"]["perspective_correct_textures"].is_bool()
+        ? cfg["renderer"]["perspective_correct_textures"].bool_value() : true;
     const auto& sys = cfg["system"];
     const int fullscreen = sys["fullscreen"].is_number() ? sys["fullscreen"].int_value() : 1;
     const int win_w = sys["window_width"].is_number() ? sys["window_width"].int_value() : 1920;
@@ -269,7 +272,11 @@ static void SyncSettingsToml(const json11::Json& cfg) {
        << "dynamic_resolution_min = \"2x\"\n"
        << "supersample = 1\n"
        << "geometry_correction = " << (native_pc ? "true" : "false") << "\n"
-       << "perspective_texturing = " << (native_pc ? "true" : "false") << "\n\n"
+       << "perspective_texturing = " << ((native_pc && persp_tex) ? "true" : "false") << "\n"
+       << "pgxp_cpu_mode = " << (native_pc ? "true" : "false") << "\n"
+       << "pgxp_preserve_projection = " << (native_pc ? "true" : "false") << "\n"
+       << "pgxp_color_correction = " << (native_pc ? "true" : "false") << "\n"
+       << "pgxp_seam = \"" << (native_pc ? "fine" : "off") << "\"\n\n"
        << "[audio]\n"
        << "volume = " << volume << "\n\n"
        << "[launcher]\n"
@@ -304,8 +311,11 @@ static void SyncModsStateToml(const json11::Json& cfg) {
     const std::string aspect = sys["aspect"].is_string() ? sys["aspect"].string_value() : "Fit";
     const std::string draw_dist = sys["draw_distance"].is_string() ? sys["draw_distance"].string_value() : "double";
     const std::string chase_cam = sys["chase_camera"].is_string() ? sys["chase_camera"].string_value() : "far";
-    const bool eu_menus = cfg["controls"]["fix_gp_cross_circle"].is_bool()
+    const bool fix_gp = cfg["controls"]["fix_gp_cross_circle"].is_bool()
         ? cfg["controls"]["fix_gp_cross_circle"].bool_value() : true;
+    const bool par_trig = cfg["controls"]["parallel_l2_r2_triggers"].is_bool()
+        ? cfg["controls"]["parallel_l2_r2_triggers"].bool_value() : true;
+    const bool eu_menus = fix_gp || par_trig;
 
     std::ostringstream os;
     os << "format_version = 2\n\n"

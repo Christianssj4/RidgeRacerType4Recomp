@@ -78,6 +78,10 @@ fmv_filter = "bicubic"
 fmv_chroma_smoothing = true
 geometry_correction = true
 perspective_texturing = true
+pgxp_cpu_mode = true
+pgxp_preserve_projection = true
+pgxp_color_correction = true
+pgxp_seam = "fine"
 texture_window_batching = true
 
 [widescreen]

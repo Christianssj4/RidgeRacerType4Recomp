@@ -1,8 +1,13 @@
 #include "cpu_state.h"
+#include "gpu.h"
 #include "mod_plugins.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
+#include "psx_video_timing.h"
+#include <ctype.h>
+#include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,6 +17,9 @@
 #endif
 #include <windows.h>
 #endif
+
+extern void pgxp_mod_request(int enabled, int cpu_mode, int culling);
+extern void psx_pgxp_session_request_corrections(int geometry, int texture);
 
 #define R4_WS_PKG "sces-01706.enhancement.widescreen"
 #define R4_WS_FEATURE "widescreen"
@@ -86,6 +94,10 @@ static void r4_seed_default_settings_if_missing(void) {
         "supersample = 1\n"
         "geometry_correction = true\n"
         "perspective_texturing = true\n"
+        "pgxp_cpu_mode = true\n"
+        "pgxp_preserve_projection = true\n"
+        "pgxp_color_correction = true\n"
+        "pgxp_seam = \"fine\"\n"
         "\n"
         "[audio]\n"
         "volume = 100\n"
@@ -104,6 +116,149 @@ static void r4_seed_default_settings_if_missing(void) {
 #else
 static void r4_seed_default_settings_if_missing(void) {}
 #endif
+
+/* ---- v0.2.0 Runtime Configuration (mods/cars_remap.json) ----------------- */
+typedef struct R4RemapConfig {
+    int native_pc_renderer;
+    int perspective_correct_textures;
+    int ntsc_60fps_it_text;
+    int ultrawide_anchor;
+    int safe_margin_px;
+    double split_cam_dist;
+    int split_cam_fov;
+    int fix_gp_cross_circle;
+    int parallel_l2_r2_triggers;
+    int window_width;
+} R4RemapConfig;
+
+static R4RemapConfig s_cfg = {
+    1,    /* native_pc_renderer */
+    1,    /* perspective_correct_textures */
+    1,    /* ntsc_60fps_it_text */
+    1,    /* ultrawide_anchor */
+    32,   /* safe_margin_px */
+    1.15, /* split_cam_dist */
+    68,   /* split_cam_fov */
+    1,    /* fix_gp_cross_circle */
+    1,    /* parallel_l2_r2_triggers */
+    1920  /* window_width */
+};
+
+static uint64_t s_cfg_last_mtime = 0;
+static uint32_t s_cfg_poll_tick = 0;
+
+static const char *r4_json_find_key(const char *json, const char *key) {
+    char pat[96];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = json;
+    while ((p = strstr(p, pat)) != NULL) {
+        p += strlen(pat);
+        while (*p && isspace((unsigned char)*p)) ++p;
+        if (*p == ':') {
+            ++p;
+            while (*p && isspace((unsigned char)*p)) ++p;
+            return p;
+        }
+    }
+    return NULL;
+}
+
+static int r4_json_get_bool(const char *json, const char *key, int defval) {
+    const char *v = r4_json_find_key(json, key);
+    if (!v) return defval;
+    if (strncmp(v, "true", 4) == 0) return 1;
+    if (strncmp(v, "false", 5) == 0) return 0;
+    return defval;
+}
+
+static int r4_json_get_int(const char *json, const char *key, int defval) {
+    const char *v = r4_json_find_key(json, key);
+    if (!v) return defval;
+    char *end = NULL;
+    long val = strtol(v, &end, 10);
+    return (end != v) ? (int)val : defval;
+}
+
+static double r4_json_get_double(const char *json, const char *key, double defval) {
+    const char *v = r4_json_find_key(json, key);
+    if (!v) return defval;
+    char *end = NULL;
+    double val = strtod(v, &end);
+    return (end != v) ? val : defval;
+}
+
+static void r4_apply_remap_config(void) {
+    gpu_ws_set_ultrawide_hud_config(s_cfg.ultrawide_anchor,
+                                    s_cfg.safe_margin_px,
+                                    s_cfg.window_width);
+    psx_video_timing_set_ntsc60_on_pal(s_cfg.ntsc_60fps_it_text ? 1 : 0);
+}
+
+static void r4_reload_remap_config(int force) {
+#if defined(_WIN32)
+    wchar_t exe_dir[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, exe_dir, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return;
+    wchar_t *slash = NULL;
+    for (DWORD i = 0; i < len; ++i) {
+        if (exe_dir[i] == L'\\' || exe_dir[i] == L'/') slash = &exe_dir[i];
+    }
+    if (!slash) return;
+    slash[1] = L'\0';
+
+    wchar_t cand[2][MAX_PATH];
+    _snwprintf(cand[0], MAX_PATH, L"%lsmods\\cars_remap.json", exe_dir);
+    cand[0][MAX_PATH - 1] = L'\0';
+    _snwprintf(cand[1], MAX_PATH, L"%ls..\\..\\mods\\cars_remap.json", exe_dir);
+    cand[1][MAX_PATH - 1] = L'\0';
+
+    const wchar_t *chosen = NULL;
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    uint64_t mtime = 0;
+    for (int i = 0; i < 2; ++i) {
+        if (GetFileAttributesExW(cand[i], GetFileExInfoStandard, &fad) &&
+            !(fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            chosen = cand[i];
+            mtime = ((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) |
+                    (uint64_t)fad.ftLastWriteTime.dwLowDateTime;
+            break;
+        }
+    }
+    if (!chosen) return;
+    if (!force && mtime == s_cfg_last_mtime) return;
+    s_cfg_last_mtime = mtime;
+
+    FILE *f = _wfopen(chosen, L"rb");
+    if (!f) return;
+    char buf[16384];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+
+    s_cfg.native_pc_renderer = r4_json_get_bool(buf, "native_pc_renderer", 1);
+    s_cfg.perspective_correct_textures = r4_json_get_bool(buf, "perspective_correct_textures", 1);
+    s_cfg.ntsc_60fps_it_text = r4_json_get_bool(buf, "ntsc_60fps_it_text", 1);
+    s_cfg.ultrawide_anchor = r4_json_get_bool(buf, "ultrawide_anchor", 1);
+    s_cfg.safe_margin_px = r4_json_get_int(buf, "safe_margin_px", 32);
+    if (s_cfg.safe_margin_px < 0) s_cfg.safe_margin_px = 0;
+    if (s_cfg.safe_margin_px > 120) s_cfg.safe_margin_px = 120;
+    s_cfg.split_cam_dist = r4_json_get_double(buf, "splitscreen_cam_distance", 1.15);
+    if (s_cfg.split_cam_dist < 0.80) s_cfg.split_cam_dist = 0.80;
+    if (s_cfg.split_cam_dist > 1.60) s_cfg.split_cam_dist = 1.60;
+    s_cfg.split_cam_fov = r4_json_get_int(buf, "splitscreen_cam_fov", 68);
+    if (s_cfg.split_cam_fov < 55) s_cfg.split_cam_fov = 55;
+    if (s_cfg.split_cam_fov > 85) s_cfg.split_cam_fov = 85;
+    s_cfg.fix_gp_cross_circle = r4_json_get_bool(buf, "fix_gp_cross_circle", 1);
+    s_cfg.parallel_l2_r2_triggers = r4_json_get_bool(buf, "parallel_l2_r2_triggers", 1);
+    s_cfg.window_width = r4_json_get_int(buf, "window_width", 1920);
+    if (s_cfg.window_width < 320) s_cfg.window_width = 1920;
+
+    r4_apply_remap_config();
+#else
+    (void)force;
+    r4_apply_remap_config();
+#endif
+}
 
 /* ---- Modern Esc In-Game Menu (Quit / Return to Launcher) ----------------- */
 #if defined(RECOMP_LAUNCHER)
@@ -177,8 +332,192 @@ static const PsxMenuProvider s_r4_menu_provider = {
 };
 #endif
 
-/* ---- 1. Native Widescreen (4:3 - 32:9) ----------------------------------- */
+/* ---- Shared Race State Globals (SCES_017.06) ----------------------------- */
+/* Race struct at 0x800AC650:
+ *   +136 (0x800AC6D8): active race frame clock (stops when paused / in menus)
+ *   +144 (0x800AC6E0): pause flag (0 = active driving, 1 = Start pause menu)
+ *   0x800AC5D8: SetupViewport mode (0 = 1P, 1 = mirror, 2 = 2P Top, 3 = 2P Bottom)
+ *   0x800AD504: input mode (1 = live player race, 2 = replay/demo)
+ *   0x800FF6B0: race phase (1..3 = countdown & active racing, 4+ = post-finish)
+ *   0x800F2F78: per-player keybind struct (stride 48 bytes; +4 Accel, +6 Brake)
+ */
+#define R4_ADDR_VIEWPORT_MODE 0x800AC5D8u
+#define R4_ADDR_RACE_CLOCK    0x800AC6D8u
+#define R4_ADDR_PAUSE_FLAG    0x800AC6E0u
+#define R4_ADDR_INPUT_MODE    0x800AD504u
+#define R4_ADDR_RACE_PHASE    0x800FF6B0u
+#define R4_ADDR_KEYBINDS      0x800F2F78u
+
+/* Viewport GTE H table (SetupViewport 0x8006EF8C):
+ *   0x800A3BC4: mode 0 (1P Fullscreen) = 290
+ *   0x800A3BCC: mode 2 (2P Split Top)  = 290 (overridden by splitscreen_cam_fov)
+ *   0x800A3BD0: mode 3 (2P Split Bot)  = 290 (overridden by splitscreen_cam_fov)
+ */
+#define R4_ADDR_VP_H_1P       0x800A3BC4u
+#define R4_ADDR_VP_H_2P_TOP   0x800A3BCCu
+#define R4_ADDR_VP_H_2P_BOT   0x800A3BD0u
+
+/* ---- 1. Native Widescreen (4:3 - 32:9) + Core Step 2 Hooks --------------- */
+static uint32_t s_vblank_tick = 0;
+static uint32_t s_last_race_clock_vblank = 0;
+static uint32_t s_prev_race_clock = 0;
+static int s_race_clock_active = 0;
+static int s_gcs_gate_open = 0;
+static int s_dd_is_split_screen = 0;
+
+static void r4_set_gcs_gate(int open) {
+    int want = open ? 1 : 0;
+    if (s_gcs_gate_open != want) {
+        s_gcs_gate_open = want;
+        psx_mod_set_guest_cycle_scale_gate(want);
+    }
+}
+
+static void r4_apply_splitscreen_fov_to_ram(void) {
+    if (psx_mod_read_word(R4_ADDR_VP_H_1P) != 290u) return;
+    double rad = (double)s_cfg.split_cam_fov * 3.14159265358979323846 / 360.0;
+    long h_val = lround(160.0 / tan(rad));
+    if (h_val < 165L) h_val = 165L;
+    if (h_val > 320L) h_val = 320L;
+    uint32_t split_h = (uint32_t)h_val;
+    if (psx_mod_read_word(R4_ADDR_VP_H_2P_TOP) != split_h) {
+        psx_mod_write_word(R4_ADDR_VP_H_2P_TOP, split_h);
+    }
+    if (psx_mod_read_word(R4_ADDR_VP_H_2P_BOT) != split_h) {
+        psx_mod_write_word(R4_ADDR_VP_H_2P_BOT, split_h);
+    }
+}
+
+static void r4_on_vblank(void) {
+    ++s_vblank_tick;
+    if (++s_cfg_poll_tick >= 60u) {
+        s_cfg_poll_tick = 0u;
+        r4_reload_remap_config(0);
+    }
+
+    uint32_t race_clock = psx_mod_read_word(R4_ADDR_RACE_CLOCK);
+    if (race_clock != 0u && race_clock != s_prev_race_clock) {
+        s_prev_race_clock = race_clock;
+        s_last_race_clock_vblank = s_vblank_tick;
+        s_race_clock_active = 1;
+    } else if (race_clock == 0u ||
+               (s_race_clock_active &&
+                (uint32_t)(s_vblank_tick - s_last_race_clock_vblank) > 8u)) {
+        s_race_clock_active = 0;
+        s_dd_is_split_screen = 0;
+    }
+
+    r4_apply_splitscreen_fov_to_ram();
+
+    /* Defensive reset: cycle-scale gate must never stay open outside 0x80060C70..0x80060D04. */
+    r4_set_gcs_gate(0);
+}
+
+static void r4_on_driving_tick(struct CPUState *cpu, uint32_t address) {
+    (void)cpu;
+    (void)address;
+    s_last_race_clock_vblank = s_vblank_tick;
+    s_race_clock_active = 1;
+}
+
+static int r4_is_live_player_driving(void) {
+    if (!s_race_clock_active) return 0;
+    if (psx_mod_read_word(R4_ADDR_PAUSE_FLAG) != 0u) return 0;
+    if (psx_mod_read_word(R4_ADDR_INPUT_MODE) != 1u) return 0;
+    uint32_t phase = psx_mod_read_word(R4_ADDR_RACE_PHASE);
+    return (phase >= 1u && phase <= 3u) ? 1 : 0;
+}
+
+static uint32_t r4_mask_to_ps1_wire(uint16_t r4_mask) {
+    return (uint32_t)(((r4_mask & 0xFFu) << 8) | ((r4_mask >> 8) & 0xFFu));
+}
+
+static int r4_pad_transform(const PSXModPadFrame *frame, PSXModPadOutput *out) {
+    if (!frame || !out) return 0;
+    if (out->type != PSX_MOD_PAD_DIGITAL &&
+        out->type != PSX_MOD_PAD_DUALSHOCK) {
+        return 0;
+    }
+
+    if (r4_is_live_player_driving()) {
+        /* Active unpaused driving (GP, Time Attack, Extra Trial, 2P VS):
+         * NEVER swap Cross/Circle so X always accelerates! */
+        if (!s_cfg.parallel_l2_r2_triggers) {
+            return 0;
+        }
+        int rt_pressed = (frame->host_flags & PSX_MOD_PAD_HOST_RT)
+            ? (frame->host_rt >= 24u)
+            : ((frame->buttons & (1u << 9)) == 0u);
+        int lt_pressed = (frame->host_flags & PSX_MOD_PAD_HOST_LT)
+            ? (frame->host_lt >= 24u)
+            : ((frame->buttons & (1u << 8)) == 0u);
+
+        /* Mask out L2 (bit 8) and R2 (bit 9) so pulling analog triggers never
+         * triggers R4's manual gear shift (R1|R2 / L1|L2). */
+        out->buttons |= (1u << 8) | (1u << 9);
+
+        uint32_t kb = R4_ADDR_KEYBINDS + (frame->player & 1u) * 48u;
+        uint16_t r4_acc = psx_mod_read_half(kb + 4u);
+        uint16_t r4_brk = psx_mod_read_half(kb + 6u);
+        if (r4_acc == 0u) r4_acc = 0x0040u;
+        if (r4_brk == 0u) r4_brk = 0x0080u;
+
+        if (rt_pressed) {
+            out->buttons &= ~r4_mask_to_ps1_wire(r4_acc);
+        }
+        if (lt_pressed) {
+            out->buttons &= ~r4_mask_to_ps1_wire(r4_brk);
+        }
+        return (out->buttons != frame->buttons) ? 1 : 0;
+    }
+
+    /* All Menus, Grand Prix Menus/Dialogs, Pause Menu, Post-Race, Replay */
+    if (!s_cfg.fix_gp_cross_circle) {
+        return 0;
+    }
+    uint32_t b = out->buttons;
+    uint32_t circle = (b >> 13) & 1u;
+    uint32_t cross = (b >> 14) & 1u;
+    if (circle != cross) {
+        b ^= (1u << 13) | (1u << 14);
+        out->buttons = b;
+        return 1;
+    }
+    return 0;
+}
+
+static const PSXModPadTransform s_r4_pad_transform = {
+    (uint32_t)sizeof(PSXModPadTransform),
+    PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_DIGITAL) |
+        PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_DUALSHOCK) |
+        PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_JOGCON) |
+        PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_NEGCON),
+    PSX_MOD_PAD_DUALSHOCK,
+    r4_pad_transform
+};
+
+static void r4_core_state_reset(void) {
+    s_race_clock_active = 0;
+    s_vblank_tick = 0;
+    s_last_race_clock_vblank = 0;
+    s_prev_race_clock = 0;
+    s_gcs_gate_open = 0;
+    s_dd_is_split_screen = 0;
+    psx_mod_set_guest_cycle_scale_gate(0);
+}
+
 static void r4_widescreen_activate(void) {
+    r4_core_state_reset();
+    r4_reload_remap_config(1);
+
+    pgxp_mod_request(s_cfg.native_pc_renderer, s_cfg.native_pc_renderer, 0);
+    psx_pgxp_session_request_corrections(
+        s_cfg.native_pc_renderer,
+        s_cfg.native_pc_renderer && s_cfg.perspective_correct_textures);
+
+    (void)psx_mod_set_pad_transform(0u, &s_r4_pad_transform);
+    (void)psx_mod_set_pad_transform(1u, &s_r4_pad_transform);
+
     char aspect[32];
     if (!psx_mod_option_value(R4_WS_PKG, R4_WS_FEATURE, "aspect",
                               aspect, (uint32_t)sizeof(aspect))) {
@@ -200,25 +539,7 @@ static void r4_widescreen_activate(void) {
     }
 }
 
-/* ---- Shared Race State Globals (SCES_017.06) ----------------------------- */
-/* Race struct at 0x800AC650:
- *   +136 (0x800AC6D8): active race frame clock (stops when paused / in menus)
- *   +144 (0x800AC6E0): pause flag (0 = active driving, 1 = Start pause menu)
- *   +1224 (0x800ACB18): replay/demo flag (0 = player control, != 0 = replay)
- */
-#define R4_ADDR_RACE_CLOCK 0x800AC6D8u
-#define R4_ADDR_PAUSE_FLAG 0x800AC6E0u
-#define R4_ADDR_REPLAY_FLAG 0x800ACB18u
-
-/* ---- 2. 2x Original Draw Distance (Anti Pop-in) -------------------------- */
-/* SCES_017.06 PVS & chunk geometry globals:
- *   0x8010E290: visible chunk count + 255 pointers at 0x8010E294..0x8010E68C
- *   0x800F39A4: total track cells
- *   0x800F3820: PVS pointer table [num_cells * 8 octants]
- *   0x800F2EB4: chunk descriptor base (80 bytes per chunk)
- *   0x800ADAD0: current camera PVS entry pointer
- *   0x1F80005C: LOD / far distance cutoff halfword (-1 in rear-view mirror pass)
- */
+/* ---- 2. 2x Original Draw Distance (Anti Pop-in, 1P Only) ----------------- */
 #define R4_VIS_LIST_PHYS     0x0010E290u
 #define R4_MAX_VIS_CHUNKS    255u
 #define R4_ADDR_NUM_CELLS    0x800F39A4u
@@ -229,14 +550,12 @@ static void r4_widescreen_activate(void) {
 
 static int s_dd_level = 1; /* 0 = clamp_only, 1 = double (~2x original max) */
 
-/* 4-slot LRU multi-viewport PVS cache (prevents P1/P2 thrashing in 2P split-screen). */
 #define R4_PVS_CACHE_SLOTS 4
 typedef struct R4PvsCacheSlot {
     uint32_t cur_pvs;
     uint32_t chunk_base;
     uint32_t num_cells;
     int dd_level;
-    int split_screen;
     uint32_t last_use;
     uint32_t count;
     uint32_t ptrs[R4_MAX_VIS_CHUNKS];
@@ -244,24 +563,10 @@ typedef struct R4PvsCacheSlot {
 
 static R4PvsCacheSlot s_pvs_cache[R4_PVS_CACHE_SLOTS];
 static uint32_t s_pvs_cache_clock = 0u;
-static uint32_t s_dd_last_race_clk = 0xFFFFFFFFu;
-static uint32_t s_dd_views_in_clk = 0u;
-static int s_dd_is_split_screen = 0;
-static int s_gcs_gate_open = 0;
-
-static void r4_set_gcs_gate(int open) {
-    int want = open ? 1 : 0;
-    if (s_gcs_gate_open != want) {
-        s_gcs_gate_open = want;
-        psx_mod_set_guest_cycle_scale_gate(want);
-    }
-}
 
 static void r4_dd_reset(void) {
     memset(s_pvs_cache, 0, sizeof(s_pvs_cache));
     s_pvs_cache_clock = 0u;
-    s_dd_last_race_clk = 0xFFFFFFFFu;
-    s_dd_views_in_clk = 0u;
     s_dd_is_split_screen = 0;
     s_gcs_gate_open = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
@@ -303,34 +608,28 @@ static void r4_draw_distance_activate(void) {
 
 static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     (void)address;
-    if (!cpu || s_dd_level <= 0) return;
+    if (!cpu) return;
 
     /* Rear-view mirror pass sets 0x1F80005C to -1 (0xFFFF). Skip expansion there. */
     int16_t lod_dist = (int16_t)psx_mod_read_half(R4_ADDR_LOD_CUTOFF);
     if (lod_dist < 0) return;
 
-    /* Detect 2-player split-screen (>= 2 camera passes per race clock tick). */
-    uint32_t race_clk = psx_mod_read_word(R4_ADDR_RACE_CLOCK);
-    if (race_clk != s_dd_last_race_clk) {
-        if (s_dd_last_race_clk != 0xFFFFFFFFu) {
-            s_dd_is_split_screen = (s_dd_views_in_clk >= 2u) ? 1 : 0;
-        }
-        s_dd_last_race_clk = race_clk;
-        s_dd_views_in_clk = 1u;
-    } else {
-        ++s_dd_views_in_clk;
-        if (s_dd_views_in_clk >= 2u) {
-            s_dd_is_split_screen = 1;
-        }
-    }
+    uint32_t vp_mode = psx_mod_read_word(R4_ADDR_VIEWPORT_MODE);
+    int is_split = (vp_mode >= 2u && vp_mode <= 5u) ? 1 : 0;
+    s_dd_is_split_screen = is_split;
 
     /* Scope 2x guest cycle scale strictly to 2P split-screen chunk rendering
      * (0x80060C70..0x80060D04). 1-Player stays 100% at faithful 1x clock. */
-    r4_set_gcs_gate(s_dd_is_split_screen ? 1 : 0);
+    r4_set_gcs_gate(is_split ? 1 : 0);
 
-    /* Raise distant building LOD cutoff (~2x original in 1P, balanced in 2P split-screen). */
-    psx_mod_write_half(R4_ADDR_LOD_CUTOFF,
-                       (uint16_t)(s_dd_is_split_screen ? 9500u : 12000u));
+    /* In 2P Split-Screen, keep clean native visibility list + OT clamps without
+     * PVS chunk expansion so both viewports run at full speed with zero artifacts. */
+    if (is_split || s_dd_level <= 0 || !s_cfg.native_pc_renderer) {
+        return;
+    }
+
+    /* Raise distant building LOD cutoff (~2x original in 1P). */
+    psx_mod_write_half(R4_ADDR_LOD_CUTOFF, 12000u);
 
     uint32_t list_addr = cpu->gpr[5];
     if ((list_addr & 0x1FFFFFFFu) != R4_VIS_LIST_PHYS) return;
@@ -346,7 +645,6 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     if (num_cells == 0u || num_cells > 1024u) return;
     if (!r4_is_kseg0_ram(pvs_table) || !r4_is_kseg0_ram(chunk_base)) return;
 
-    /* Fast path: check 4-slot LRU PVS cache (keeps P1 and P2 cached simultaneously). */
     if (cur_pvs != 0u) {
         for (int s = 0; s < R4_PVS_CACHE_SLOTS; ++s) {
             R4PvsCacheSlot *slot = &s_pvs_cache[s];
@@ -354,8 +652,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
                 slot->cur_pvs == cur_pvs &&
                 slot->chunk_base == chunk_base &&
                 slot->num_cells == num_cells &&
-                slot->dd_level == s_dd_level &&
-                slot->split_screen == s_dd_is_split_screen) {
+                slot->dd_level == s_dd_level) {
                 slot->last_use = ++s_pvs_cache_clock;
                 if (slot->count > count) {
                     for (uint32_t i = 0u; i < slot->count; ++i) {
@@ -368,13 +665,9 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_chunks = s_dd_is_split_screen ? 48u : 72u;
-    if (count > max_chunks) {
-        /* Keep game's native list as-is if already larger than target cap. */
-        return;
-    }
+    uint32_t max_chunks = 72u;
+    if (count > max_chunks) return;
 
-    /* O(1) deduplication bitset for chunk_id < 512. */
     uint32_t seen_bits[16];
     memset(seen_bits, 0, sizeof(seen_bits));
 
@@ -407,8 +700,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_radius = s_dd_is_split_screen ? 4u : 6u;
-    /* Forward cone octants {0, +1, -1} (covers full 32:9 view & wide curves at ~2x original depth). */
+    uint32_t max_radius = 6u;
     static const int8_t kPass0Octs[3] = {0, 1, -1};
 
     for (uint32_t d = 0u; d <= max_radius && count < max_chunks; ++d) {
@@ -474,7 +766,6 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     dst->chunk_base = chunk_base;
     dst->num_cells = num_cells;
     dst->dd_level = s_dd_level;
-    dst->split_screen = s_dd_is_split_screen;
     dst->last_use = ++s_pvs_cache_clock;
     dst->count = count;
 }
@@ -485,13 +776,7 @@ static void r4_on_render_chunks_end(struct CPUState *cpu, uint32_t address) {
     r4_set_gcs_gate(0);
 }
 
-/* ---- 3. Adjustable 3rd-Person Chase Camera Distance ---------------------- */
-/* SCES_017.06 UpdatePlayerCamera (0x80033BE4):
- *   - Branch 0x80033C1C..0x80033DA8: 1st-person view (untouched)
- *   - Branch 0x80033DAC..0x80033F20: 3rd-person chase cam
- *   - 0x80033EAC: addiu v0, zero, 720  (chase Z distance)
- *   - 0x80033EB4: sh v0, 84(sp)        (word 0xA7A20054; local Y is at 82(sp))
- */
+/* ---- 3. Adjustable 3rd-Person Chase Camera Distance & Split-Screen FOV --- */
 static int s_cam_z_target = 810;
 static int s_cam_y_delta = -14;
 
@@ -531,6 +816,19 @@ static void r4_chase_cam_activate(void) {
 static void r4_on_chase_cam_z(struct CPUState *cpu, uint32_t address) {
     (void)address;
     if (!cpu) return;
+
+    uint32_t vp_mode = psx_mod_read_word(R4_ADDR_VIEWPORT_MODE);
+    if (vp_mode == 2u || vp_mode == 3u) {
+        /* 2-Player Horizontal Split-Screen: frame full car cleanly inside 128px pane. */
+        r4_apply_splitscreen_fov_to_ram();
+        int32_t split_z = (int32_t)lround(720.0 * s_cfg.split_cam_dist);
+        cpu->gpr[2] = (uint32_t)split_z;
+        uint32_t y_addr = cpu->gpr[29] + 82u;
+        int16_t cur_y = (int16_t)psx_mod_read_half(y_addr);
+        psx_mod_write_half(y_addr, (uint16_t)(cur_y + 92));
+        return;
+    }
+
     if (s_cam_z_target == 720 && s_cam_y_delta == 0) return;
 
     cpu->gpr[2] = (uint32_t)s_cam_z_target;
@@ -541,91 +839,9 @@ static void r4_on_chase_cam_z(struct CPUState *cpu, uint32_t address) {
     }
 }
 
-/* ---- 4. European Menu Controls (X = Confirm, Circle = Cancel) ------------ */
-static uint32_t s_vblank_tick = 0;
-static uint32_t s_last_driving_tick = 0;
-static uint32_t s_prev_race_clock = 0;
-static int s_driving_seen = 0;
-
-static void r4_on_vblank(void) {
-    ++s_vblank_tick;
-    uint32_t race_clock = psx_mod_read_word(R4_ADDR_RACE_CLOCK);
-    if (race_clock != 0u && race_clock != s_prev_race_clock) {
-        s_prev_race_clock = race_clock;
-        s_last_driving_tick = s_vblank_tick;
-        s_driving_seen = 1;
-    } else if (race_clock == 0u ||
-               (s_driving_seen && (uint32_t)(s_vblank_tick - s_last_driving_tick) > 16u)) {
-        s_dd_is_split_screen = 0;
-        s_dd_last_race_clk = 0xFFFFFFFFu;
-        s_dd_views_in_clk = 0u;
-    }
-    /* Defensive reset: cycle-scale gate must never stay open outside 0x80060C70..0x80060D04. */
-    r4_set_gcs_gate(0);
-}
-
-static void r4_on_driving_tick(struct CPUState *cpu, uint32_t address) {
-    (void)cpu;
-    (void)address;
-    s_last_driving_tick = s_vblank_tick;
-    s_driving_seen = 1;
-}
-
-static void r4_eu_menus_reset(void) {
-    s_driving_seen = 0;
-    s_vblank_tick = 0;
-    s_last_driving_tick = 0;
-    s_prev_race_clock = 0;
-    s_gcs_gate_open = 0;
-    psx_mod_set_guest_cycle_scale_gate(0);
-}
-
-static int r4_pad_transform(const PSXModPadFrame *frame, PSXModPadOutput *out) {
-    (void)frame;
-    if (!out) return 0;
-
-    uint32_t paused = psx_mod_read_word(R4_ADDR_PAUSE_FLAG);
-    uint32_t is_replay = psx_mod_read_word(R4_ADDR_REPLAY_FLAG);
-
-    /* Active unpaused player driving (including 3-2-1-GO countdown): keep X = Accelerate. */
-    if (s_driving_seen &&
-        (uint32_t)(s_vblank_tick - s_last_driving_tick) <= 3u &&
-        paused == 0u &&
-        is_replay == 0u) {
-        return 0;
-    }
-
-    if (out->type != PSX_MOD_PAD_DIGITAL &&
-        out->type != PSX_MOD_PAD_DUALSHOCK) {
-        return 0;
-    }
-
-    /* Swap Circle (bit 13) and Cross (bit 14) in all menus & pause menu. */
-    uint32_t b = out->buttons;
-    uint32_t circle = (b >> 13) & 1u;
-    uint32_t cross = (b >> 14) & 1u;
-    if (circle != cross) {
-        b ^= (1u << 13) | (1u << 14);
-        out->buttons = b;
-        return 1;
-    }
-    return 0;
-}
-
-static const PSXModPadTransform s_r4_pad_transform = {
-    (uint32_t)sizeof(PSXModPadTransform),
-    PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_DIGITAL) |
-        PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_DUALSHOCK) |
-        PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_JOGCON) |
-        PSX_MOD_PAD_TYPE_BIT(PSX_MOD_PAD_NEGCON),
-    PSX_MOD_PAD_DUALSHOCK,
-    r4_pad_transform
-};
-
+/* ---- 4. European Menu Controls Feature Hook (lightweight sync) ---------- */
 static void r4_eu_menus_activate(void) {
-    r4_eu_menus_reset();
-    (void)psx_mod_set_pad_transform(0u, &s_r4_pad_transform);
-    (void)psx_mod_set_pad_transform(1u, &s_r4_pad_transform);
+    r4_reload_remap_config(1);
 }
 
 PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
@@ -637,11 +853,19 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
         (void)psx_menu_set_provider(&s_r4_menu_provider);
     }
 #endif
-    /* 1. Native Widescreen */
+    /* 1. Native Widescreen + Core Step 2 Hooks */
     (void)psx_mod_register_activation_plugin(
         "sces-01706.widescreen", r4_widescreen_activate);
+    (void)psx_mod_register_vblank_plugin(
+        "sces-01706.widescreen", r4_on_vblank);
+    (void)psx_mod_register_function_entry_plugin(
+        "sces-01706.widescreen", 0x80033BE4u, r4_on_driving_tick);
+    (void)psx_mod_register_session_reset_plugin(
+        "sces-01706.widescreen", r4_core_state_reset);
+    (void)psx_mod_register_savestate_plugin(
+        "sces-01706.widescreen", r4_core_state_reset);
 
-    /* 2. 2x Original Draw Distance */
+    /* 2. 2x Original Draw Distance (1P only) */
     (void)psx_mod_register_activation_plugin(
         "sces-01706.draw-distance", r4_draw_distance_activate);
     (void)psx_mod_register_option_changed_plugin(
@@ -655,7 +879,7 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
     (void)psx_mod_register_savestate_plugin(
         "sces-01706.draw-distance", r4_dd_reset);
 
-    /* 3. Adjustable 3rd-Person Chase Camera */
+    /* 3. Adjustable 3rd-Person Chase Camera + Split-Screen FOV */
     (void)psx_mod_register_activation_plugin(
         "sces-01706.chase-camera", r4_chase_cam_activate);
     (void)psx_mod_register_option_changed_plugin(
@@ -666,14 +890,4 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
     /* 4. European Menu Controls */
     (void)psx_mod_register_activation_plugin(
         "sces-01706.eu-menus", r4_eu_menus_activate);
-    (void)psx_mod_register_vblank_plugin(
-        "sces-01706.eu-menus", r4_on_vblank);
-    (void)psx_mod_register_function_entry_plugin(
-        "sces-01706.eu-menus", 0x800452CCu, r4_on_driving_tick);
-    (void)psx_mod_register_function_entry_plugin(
-        "sces-01706.eu-menus", 0x80033BE4u, r4_on_driving_tick);
-    (void)psx_mod_register_session_reset_plugin(
-        "sces-01706.eu-menus", r4_eu_menus_reset);
-    (void)psx_mod_register_savestate_plugin(
-        "sces-01706.eu-menus", r4_eu_menus_reset);
 }

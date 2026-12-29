@@ -1,27 +1,27 @@
 {
-  "version": "0.2.0",
-  "launcher_theme": "pac",
-  "renderer": {
-    "native_pc_renderer": true,
-    "perspective_correct_textures": true,
-    "ntsc_60fps_it_text": true,
-    "ultrawide_anchor": true,
-    "safe_margin_px": 32,
-    "splitscreen_cam_distance": 1.15,
-    "splitscreen_cam_fov": 68
-  },
-  "controls": {
-    "fix_gp_cross_circle": true,
-    "parallel_l2_r2_triggers": true,
-    "dualsense_adaptive_triggers": false
+  "audio": {
+    "hide_copyright_tracks_in_streamer_mode": true,
+    "pre_race_selector_enabled": true
   },
   "cars": {
-    "crossover_pack_enabled": true,
     "apply_team_tint": true,
-    "cover_full_grand_prix": true
+    "cover_full_grand_prix": true,
+    "crossover_pack_enabled": true
   },
-  "audio": {
-    "pre_race_selector_enabled": true,
-    "hide_copyright_tracks_in_streamer_mode": true
-  }
+  "controls": {
+    "dualsense_adaptive_triggers": false,
+    "fix_gp_cross_circle": true,
+    "parallel_l2_r2_triggers": true
+  },
+  "launcher_theme": "solvalou",
+  "renderer": {
+    "native_pc_renderer": true,
+    "ntsc_60fps_it_text": true,
+    "perspective_correct_textures": true,
+    "safe_margin_px": 32,
+    "splitscreen_cam_distance": 1.1499999999999999,
+    "splitscreen_cam_fov": 68,
+    "ultrawide_anchor": true
+  },
+  "version": "0.2.0"
 }
