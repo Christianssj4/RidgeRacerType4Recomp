@@ -158,6 +158,7 @@ static json11::Json DefaultCarsRemapJson() {
             {"native_pc_renderer", true},
             {"perspective_correct_textures", true},
             {"ntsc_60fps_it_text", true},
+            {"in_game_language", "it"},
             {"ultrawide_anchor", true},
             {"safe_margin_px", 32},
             {"splitscreen_cam_distance", 1.15},
@@ -169,13 +170,45 @@ static json11::Json DefaultCarsRemapJson() {
             {"dualsense_adaptive_triggers", false}
         }},
         {"cars", json11::Json::object{
-            {"crossover_pack_enabled", true},
-            {"apply_team_tint", true},
+            {"crossover_pack_enabled", false},
+            {"apply_team_tint", false},
             {"cover_full_grand_prix", true}
         }},
         {"audio", json11::Json::object{
             {"pre_race_selector_enabled", true},
             {"hide_copyright_tracks_in_streamer_mode", true}
+        }},
+        {"system", json11::Json::object{
+            {"fullscreen", 1},
+            {"window_width", 1920},
+            {"aspect", "16:9"},
+            {"internal_resolution", "4x"},
+            {"vsync", "immediate"},
+            {"hd_textures", true},
+            {"texture_filtering", "xbr"},
+            {"texture_lod", "off"},
+            {"anisotropic_filtering", 8},
+            {"antialiasing_mode", "fxaa"},
+            {"upscaler", "fsr1"},
+            {"dithering", "fine"},
+            {"crt_filter", "raw"},
+            {"pgxp_seam", "fine"},
+            {"draw_distance", "double"},
+            {"chase_camera", "wide"},
+            {"fps_osd", true},
+            {"fast_boot", true},
+            {"p1_device", "auto"},
+            {"p2_device", "auto"},
+            {"pad_mode", "analog"},
+            {"p1_mode", "analog"},
+            {"p2_mode", "analog"},
+            {"rumble", true},
+            {"deadzone_pct", 10},
+            {"volume", 100},
+            {"spu_hq", true},
+            {"buffer_ms", 45},
+            {"memcard1", true},
+            {"memcard2", true}
         }}
     };
 }
@@ -243,8 +276,8 @@ static void SyncSettingsToml(const json11::Json& cfg) {
     const std::string tex_filter = sys["texture_filtering"].is_string() ? sys["texture_filtering"].string_value() : "xbr";
     const std::string tex_lod = sys["texture_lod"].is_string() ? sys["texture_lod"].string_value() : "off";
     const int aniso = sys["anisotropic_filtering"].is_number() ? sys["anisotropic_filtering"].int_value() : 8;
-    const std::string aa_mode = sys["antialiasing_mode"].is_string() ? sys["antialiasing_mode"].string_value() : "off";
-    const std::string upscaler = sys["upscaler"].is_string() ? sys["upscaler"].string_value() : "off";
+    const std::string aa_mode = sys["antialiasing_mode"].is_string() ? sys["antialiasing_mode"].string_value() : "fxaa";
+    const std::string upscaler = sys["upscaler"].is_string() ? sys["upscaler"].string_value() : "fsr1";
     const std::string dithering = sys["dithering"].is_string() ? sys["dithering"].string_value() : "fine";
     const std::string crt_filter = sys["crt_filter"].is_string() ? sys["crt_filter"].string_value() : "raw";
     const bool scanlines = sys["scanlines"].is_bool() ? sys["scanlines"].bool_value() : false;
@@ -369,10 +402,10 @@ static void SyncSettingsToml(const json11::Json& cfg) {
 static void SyncModsStateToml(const json11::Json& cfg) {
     const auto& sys = cfg["system"];
     const bool hd_tex = sys["hd_textures"].is_bool() ? sys["hd_textures"].bool_value() : true;
-    const bool fps_osd = sys["fps_osd"].is_bool() ? sys["fps_osd"].bool_value() : false;
-    const std::string aspect = sys["aspect"].is_string() ? sys["aspect"].string_value() : "Fit";
+    const bool fps_osd = sys["fps_osd"].is_bool() ? sys["fps_osd"].bool_value() : true;
+    const std::string aspect = sys["aspect"].is_string() ? sys["aspect"].string_value() : "16:9";
     const std::string draw_dist = sys["draw_distance"].is_string() ? sys["draw_distance"].string_value() : "double";
-    const std::string chase_cam = sys["chase_camera"].is_string() ? sys["chase_camera"].string_value() : "far";
+    const std::string chase_cam = sys["chase_camera"].is_string() ? sys["chase_camera"].string_value() : "wide";
     const bool fix_gp = cfg["controls"]["fix_gp_cross_circle"].is_bool()
         ? cfg["controls"]["fix_gp_cross_circle"].bool_value() : true;
     const bool par_trig = cfg["controls"]["parallel_l2_r2_triggers"].is_bool()
@@ -703,6 +736,11 @@ static void HandleWebMessage(const std::wstring& json_w) {
 
     if (action == "renderer_ready") {
         json11::Json cfg = LoadCarsRemapJson();
+        std::error_code ec;
+        if (!fs::exists(g_app.settings_toml_path, ec) || !fs::exists(g_app.exe_dir / L"mods" / L"state.toml", ec)) {
+            SyncSettingsToml(cfg);
+            SyncModsStateToml(cfg);
+        }
         std::wstring cue = FindDiscCuePath();
         if (!cue.empty() && g_app.disc_cue_path.empty()) {
             g_app.disc_cue_path = ForwardSlashes(fs::path(cue));

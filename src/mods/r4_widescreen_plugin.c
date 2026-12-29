@@ -91,7 +91,8 @@ static void r4_seed_default_settings_if_missing(void) {
         "base_aspect = \"16:9\"\n"
         "aspect_ratio = \"4:3\"\n"
         "internal_resolution = \"4x\"\n"
-        "antialiasing_mode = \"off\"\n"
+        "antialiasing_mode = \"fxaa\"\n"
+        "upscaler = \"fsr1\"\n"
         "bloom = 0\n"
         "post_shader = \"\"\n"
         "fmv_chroma_smoothing = true\n"
@@ -116,6 +117,8 @@ static void r4_seed_default_settings_if_missing(void) {
         "\n"
         "[audio]\n"
         "volume = 100\n"
+        "spu_hq = true\n"
+        "buffer_ms = 45\n"
         "\n"
         "[localization]\n"
         "language = \"it\"\n";
@@ -592,7 +595,7 @@ static void r4_widescreen_activate(void) {
     char aspect[32];
     if (!psx_mod_option_value(R4_WS_PKG, R4_WS_FEATURE, "aspect",
                               aspect, (uint32_t)sizeof(aspect))) {
-        strcpy(aspect, "Fit");
+        strcpy(aspect, "16:9");
     }
 
     if (strcmp(aspect, "4:3") == 0) {
@@ -861,16 +864,16 @@ static void r4_on_render_chunks_end(struct CPUState *cpu, uint32_t address) {
 }
 
 /* ---- 3. Adjustable 3rd-Person Chase Camera Distance & Split-Screen FOV --- */
-static int s_cam_z_target = 810;
-static int s_cam_y_delta = -14;
+static int s_cam_z_target = 885;
+static int s_cam_y_delta = -26;
 
 static void r4_cam_apply_option(const char *val) {
-    if (!val || strcmp(val, "far") == 0) {
-        s_cam_z_target = 810;
-        s_cam_y_delta = -14;
-    } else if (strcmp(val, "wide") == 0) {
+    if (!val || strcmp(val, "wide") == 0) {
         s_cam_z_target = 885;
         s_cam_y_delta = -26;
+    } else if (strcmp(val, "far") == 0) {
+        s_cam_z_target = 810;
+        s_cam_y_delta = -14;
     } else if (strcmp(val, "close") == 0) {
         s_cam_z_target = 650;
         s_cam_y_delta = 10;
@@ -892,7 +895,7 @@ static void r4_chase_cam_activate(void) {
     char dist[32];
     if (!psx_mod_option_value(R4_WS_PKG, R4_CAM_FEATURE, "distance",
                               dist, (uint32_t)sizeof(dist))) {
-        strcpy(dist, "far");
+        strcpy(dist, "wide");
     }
     r4_cam_apply_option(dist);
 }

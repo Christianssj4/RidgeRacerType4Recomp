@@ -645,7 +645,7 @@
           <div class="cards-3">
             <div class="card r4-cut-sm">
               <div class="card-kicker">Parco Auto</div>
-              <div class="card-val" id="home-cars-status">Crossover Pack (15)</div>
+              <div class="card-val" id="home-cars-status">Originale PS1</div>
               <div class="card-sub">Copertura 100% Grand Prix + 8 Preset attivi via <code>cars_remap.json</code>.</div>
             </div>
             <div class="card r4-cut-sm">
@@ -688,14 +688,14 @@
                 <h3>Attiva Crossover Pack (15 Auto + 100% Grand Prix)</h3>
                 <p>Sostituisce gli 8 Preset e l'intero roster Grand Prix leggendo i modelli da <code>mods/cars/</code>.</p>
               </div>
-              <label class="switch"><input type="checkbox" id="cfg-crossover" checked onchange="syncConfig()"><span class="slider"></span></label>
+              <label class="switch"><input type="checkbox" id="cfg-crossover" onchange="syncConfig()"><span class="slider"></span></label>
             </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
                 <h3>Tinta Dinamica Scuderia</h3>
                 <p>Adatta livrea e colori delle auto crossover al team scelto (PRC, RTS, MMM, DRT).</p>
               </div>
-              <label class="switch"><input type="checkbox" id="cfg-tint" checked onchange="syncConfig()"><span class="slider"></span></label>
+              <label class="switch"><input type="checkbox" id="cfg-tint" onchange="syncConfig()"><span class="slider"></span></label>
             </div>
           </div>
 
@@ -780,7 +780,7 @@
               </div>
               <select class="r4-select" id="cfg-aspect" onchange="syncConfig()">
                 <option value="Fit">Adattivo alla finestra (4:3 → 32:9)</option>
-                <option value="16:9">16:9 Widescreen</option>
+                <option value="16:9" selected>16:9 Widescreen</option>
                 <option value="21:9">21:9 Ultrawide</option>
                 <option value="32:9">32:9 Super-Ultrawide</option>
                 <option value="4:3">4:3 Originale PS1</option>
@@ -846,7 +846,7 @@
               </div>
               <select class="r4-select" id="cfg-chase-cam" onchange="syncConfig()">
                 <option value="far">Allontanata +12% — Consigliata</option>
-                <option value="wide">Ampia +22%</option>
+                <option value="wide" selected>Ampia +22%</option>
                 <option value="original">Originale PS1</option>
                 <option value="close">Ravvicinata -10%</option>
               </select>
@@ -880,12 +880,12 @@
               </div>
               <div style="display:flex; gap:8px;">
                 <select class="r4-select" id="cfg-aa-mode" style="min-width:120px" onchange="syncConfig()">
-                  <option value="off" selected>AA: Off</option>
-                  <option value="fxaa">AA: FXAA</option>
+                  <option value="off">AA: Off</option>
+                  <option value="fxaa" selected>AA: FXAA</option>
                 </select>
                 <select class="r4-select" id="cfg-upscaler" style="min-width:130px" onchange="syncConfig()">
-                  <option value="off" selected>FSR: Off</option>
-                  <option value="fsr1">AMD FSR 1.0</option>
+                  <option value="off">FSR: Off</option>
+                  <option value="fsr1" selected>AMD FSR 1.0</option>
                 </select>
               </div>
             </div>
@@ -917,7 +917,7 @@
                 <h3>Contatore FPS su Schermo</h3>
                 <p>Mostra gli FPS in tempo reale nell'angolo in alto a sinistra.</p>
               </div>
-              <label class="switch"><input type="checkbox" id="cfg-fps-osd" onchange="syncConfig()"><span class="slider"></span></label>
+              <label class="switch"><input type="checkbox" id="cfg-fps-osd" checked onchange="syncConfig()"><span class="slider"></span></label>
             </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
@@ -1312,6 +1312,8 @@
           extraFields.ntsc_60fps_it_text = cfg.renderer.ntsc_60fps_it_text;
         if (typeof cfg.renderer.splitscreen_cam_distance === 'number')
           extraFields.splitscreen_cam_distance = cfg.renderer.splitscreen_cam_distance;
+        if (typeof cfg.renderer.in_game_language === 'string')
+          document.getElementById('cfg-in-game-lang').value = cfg.renderer.in_game_language;
       }
       if (cfg.controls) {
         if (typeof cfg.controls.fix_gp_cross_circle === 'boolean')
@@ -1344,13 +1346,29 @@
         if (typeof s.vsync === 'string') document.getElementById('cfg-vsync').value = s.vsync;
         if (typeof s.hd_textures === 'boolean') document.getElementById('cfg-hd-tex').checked = s.hd_textures;
         if (typeof s.texture_filtering === 'string') document.getElementById('cfg-tex-filter').value = s.texture_filtering;
+        if (typeof s.texture_lod === 'string') document.getElementById('cfg-tex-lod').value = s.texture_lod;
+        if (typeof s.anisotropic_filtering === 'number') document.getElementById('cfg-aniso').value = String(s.anisotropic_filtering);
+        if (typeof s.antialiasing_mode === 'string') document.getElementById('cfg-aa-mode').value = s.antialiasing_mode;
+        if (typeof s.upscaler === 'string') document.getElementById('cfg-upscaler').value = s.upscaler;
+        if (typeof s.dithering === 'string') document.getElementById('cfg-dithering').value = s.dithering;
+        if (typeof s.crt_filter === 'string') document.getElementById('cfg-crt').value = s.crt_filter;
+        if (typeof s.pgxp_seam === 'string') document.getElementById('cfg-pgxp-seam').value = s.pgxp_seam;
         if (typeof s.draw_distance === 'string') document.getElementById('cfg-draw-dist').value = s.draw_distance;
         if (typeof s.chase_camera === 'string') document.getElementById('cfg-chase-cam').value = s.chase_camera;
         if (typeof s.fps_osd === 'boolean') document.getElementById('cfg-fps-osd').checked = s.fps_osd;
         if (typeof s.fast_boot === 'boolean') document.getElementById('cfg-fast-boot').checked = s.fast_boot;
-        if (typeof s.pad_mode === 'string') document.getElementById('cfg-pad-mode').value = s.pad_mode;
+        if (typeof s.p1_device === 'string') document.getElementById('cfg-p1-device').value = s.p1_device;
+        if (typeof s.p2_device === 'string') document.getElementById('cfg-p2-device').value = s.p2_device;
+        if (typeof s.p1_mode === 'string') document.getElementById('cfg-pad-mode').value = s.p1_mode;
+        else if (typeof s.pad_mode === 'string') document.getElementById('cfg-pad-mode').value = s.pad_mode;
+        if (typeof s.p2_mode === 'string') document.getElementById('cfg-p2-mode').value = s.p2_mode;
+        if (typeof s.rumble === 'boolean') document.getElementById('cfg-rumble').checked = s.rumble;
         if (typeof s.deadzone_pct === 'number') document.getElementById('cfg-deadzone').value = s.deadzone_pct;
         if (typeof s.volume === 'number') document.getElementById('cfg-volume').value = s.volume;
+        if (typeof s.spu_hq === 'boolean') document.getElementById('cfg-spu-hq').checked = s.spu_hq;
+        if (typeof s.buffer_ms === 'number') document.getElementById('cfg-buffer-ms').value = String(s.buffer_ms);
+        if (typeof s.memcard1 === 'boolean') document.getElementById('cfg-mc1').checked = s.memcard1;
+        if (typeof s.memcard2 === 'boolean') document.getElementById('cfg-mc2').checked = s.memcard2;
       }
       refreshUI(buildConfigObject());
     }

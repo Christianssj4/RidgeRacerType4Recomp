@@ -4,24 +4,57 @@
     "pre_race_selector_enabled": true
   },
   "cars": {
-    "apply_team_tint": true,
+    "apply_team_tint": false,
     "cover_full_grand_prix": true,
-    "crossover_pack_enabled": true
+    "crossover_pack_enabled": false
   },
   "controls": {
     "dualsense_adaptive_triggers": false,
     "fix_gp_cross_circle": true,
     "parallel_l2_r2_triggers": true
   },
-  "launcher_theme": "solvalou",
+  "launcher_theme": "pac",
   "renderer": {
+    "in_game_language": "it",
     "native_pc_renderer": true,
     "ntsc_60fps_it_text": true,
     "perspective_correct_textures": true,
     "safe_margin_px": 32,
-    "splitscreen_cam_distance": 1.1499999999999999,
+    "splitscreen_cam_distance": 1.15,
     "splitscreen_cam_fov": 68,
     "ultrawide_anchor": true
+  },
+  "system": {
+    "anisotropic_filtering": 8,
+    "antialiasing_mode": "fxaa",
+    "aspect": "16:9",
+    "buffer_ms": 45,
+    "chase_camera": "wide",
+    "crt_filter": "raw",
+    "deadzone_pct": 10,
+    "dithering": "fine",
+    "draw_distance": "double",
+    "fast_boot": true,
+    "fps_osd": true,
+    "fullscreen": 1,
+    "hd_textures": true,
+    "internal_resolution": "4x",
+    "memcard1": true,
+    "memcard2": true,
+    "p1_device": "auto",
+    "p1_mode": "analog",
+    "p2_device": "auto",
+    "p2_mode": "analog",
+    "pad_mode": "analog",
+    "pgxp_seam": "fine",
+    "rumble": true,
+    "spu_hq": true,
+    "texture_filtering": "xbr",
+    "texture_lod": "off",
+    "upscaler": "fsr1",
+    "volume": 100,
+    "vsync": "immediate",
+    "window_width": 1920
   },
   "version": "0.2.0"
 }
