@@ -67,7 +67,7 @@ static void r4_seed_default_settings_if_missing(void) {
         "window_width = 1920\n"
         "fast_boot = true\n"
         "fullscreen = 1\n"
-        "render_thread = false\n"
+        "render_thread = true\n"
         "present_thread = false\n"
         "frame_generation = false\n"
         "vsync = \"immediate\"\n"
@@ -94,7 +94,7 @@ static void r4_seed_default_settings_if_missing(void) {
         "supersample = 1\n"
         "geometry_correction = true\n"
         "perspective_texturing = true\n"
-        "pgxp_cpu_mode = true\n"
+        "pgxp_cpu_mode = false\n"
         "pgxp_preserve_projection = true\n"
         "pgxp_color_correction = true\n"
         "pgxp_seam = \"fine\"\n"
@@ -192,6 +192,10 @@ static void r4_apply_remap_config(void) {
                                     s_cfg.safe_margin_px,
                                     s_cfg.window_width);
     psx_video_timing_set_ntsc60_on_pal(s_cfg.ntsc_60fps_it_text ? 1 : 0);
+    pgxp_mod_request(s_cfg.native_pc_renderer, 0, 0);
+    psx_pgxp_session_request_corrections(
+        s_cfg.native_pc_renderer,
+        s_cfg.native_pc_renderer && s_cfg.perspective_correct_textures);
 }
 
 static void r4_reload_remap_config(int force) {
@@ -347,6 +351,7 @@ static const PsxMenuProvider s_r4_menu_provider = {
 #define R4_ADDR_INPUT_MODE    0x800AD504u
 #define R4_ADDR_RACE_PHASE    0x800FF6B0u
 #define R4_ADDR_KEYBINDS      0x800F2F78u
+#define R4_ADDR_PAD_ARRAY     0x800F3A38u
 
 /* Viewport GTE H table (SetupViewport 0x8006EF8C):
  *   0x800A3BC4: mode 0 (1P Fullscreen) = 290
@@ -362,6 +367,8 @@ static uint32_t s_vblank_tick = 0;
 static uint32_t s_last_race_clock_vblank = 0;
 static uint32_t s_prev_race_clock = 0;
 static int s_race_clock_active = 0;
+static uint32_t s_last_live_car_poll_vblank = 0;
+static int s_live_car_poll_active = 0;
 static int s_gcs_gate_open = 0;
 static int s_dd_is_split_screen = 0;
 
@@ -407,6 +414,11 @@ static void r4_on_vblank(void) {
         s_dd_is_split_screen = 0;
     }
 
+    if (s_live_car_poll_active &&
+        (uint32_t)(s_vblank_tick - s_last_live_car_poll_vblank) > 4u) {
+        s_live_car_poll_active = 0;
+    }
+
     r4_apply_splitscreen_fov_to_ram();
 
     /* Defensive reset: cycle-scale gate must never stay open outside 0x80060C70..0x80060D04. */
@@ -420,10 +432,17 @@ static void r4_on_driving_tick(struct CPUState *cpu, uint32_t address) {
     s_race_clock_active = 1;
 }
 
+static void r4_on_live_car_poll(struct CPUState *cpu, uint32_t address) {
+    (void)cpu;
+    (void)address;
+    s_last_live_car_poll_vblank = s_vblank_tick;
+    s_live_car_poll_active = 1;
+}
+
 static int r4_is_live_player_driving(void) {
-    if (!s_race_clock_active) return 0;
-    if (psx_mod_read_word(R4_ADDR_PAUSE_FLAG) != 0u) return 0;
-    if (psx_mod_read_word(R4_ADDR_INPUT_MODE) != 1u) return 0;
+    if (!s_live_car_poll_active) return 0;
+    if ((uint32_t)(s_vblank_tick - s_last_live_car_poll_vblank) > 4u) return 0;
+    if (psx_mod_read_word(R4_ADDR_INPUT_MODE) == 2u) return 0;
     uint32_t phase = psx_mod_read_word(R4_ADDR_RACE_PHASE);
     return (phase >= 1u && phase <= 3u) ? 1 : 0;
 }
@@ -445,18 +464,21 @@ static int r4_pad_transform(const PSXModPadFrame *frame, PSXModPadOutput *out) {
         if (!s_cfg.parallel_l2_r2_triggers) {
             return 0;
         }
-        int rt_pressed = (frame->host_flags & PSX_MOD_PAD_HOST_RT)
-            ? (frame->host_rt >= 24u)
-            : ((frame->buttons & (1u << 9)) == 0u);
-        int lt_pressed = (frame->host_flags & PSX_MOD_PAD_HOST_LT)
-            ? (frame->host_lt >= 24u)
-            : ((frame->buttons & (1u << 8)) == 0u);
+        int rt_pressed = (((frame->host_flags & PSX_MOD_PAD_HOST_RT) != 0u) &&
+                          (frame->host_rt >= 20u)) ||
+                         ((frame->buttons & (1u << 9)) == 0u);
+        int lt_pressed = (((frame->host_flags & PSX_MOD_PAD_HOST_LT) != 0u) &&
+                          (frame->host_lt >= 20u)) ||
+                         ((frame->buttons & (1u << 8)) == 0u);
 
         /* Mask out L2 (bit 8) and R2 (bit 9) so pulling analog triggers never
          * triggers R4's manual gear shift (R1|R2 / L1|L2). */
         out->buttons |= (1u << 8) | (1u << 9);
 
-        uint32_t kb = R4_ADDR_KEYBINDS + (frame->player & 1u) * 48u;
+        uint32_t port = (frame->player & 1u);
+        uint32_t dev_class = psx_mod_read_word(R4_ADDR_PAD_ARRAY + port * 92u + 16u);
+        uint32_t sub_off = (dev_class == 1u) ? 16u : 0u;
+        uint32_t kb = R4_ADDR_KEYBINDS + port * 48u + sub_off;
         uint16_t r4_acc = psx_mod_read_half(kb + 4u);
         uint16_t r4_brk = psx_mod_read_half(kb + 6u);
         if (r4_acc == 0u) r4_acc = 0x0040u;
@@ -501,16 +523,20 @@ static void r4_core_state_reset(void) {
     s_vblank_tick = 0;
     s_last_race_clock_vblank = 0;
     s_prev_race_clock = 0;
+    s_last_live_car_poll_vblank = 0;
+    s_live_car_poll_active = 0;
     s_gcs_gate_open = 0;
     s_dd_is_split_screen = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
+    (void)psx_mod_set_pad_transform(0u, &s_r4_pad_transform);
+    (void)psx_mod_set_pad_transform(1u, &s_r4_pad_transform);
 }
 
 static void r4_widescreen_activate(void) {
     r4_core_state_reset();
     r4_reload_remap_config(1);
 
-    pgxp_mod_request(s_cfg.native_pc_renderer, s_cfg.native_pc_renderer, 0);
+    pgxp_mod_request(s_cfg.native_pc_renderer, 0, 0);
     psx_pgxp_session_request_corrections(
         s_cfg.native_pc_renderer,
         s_cfg.native_pc_renderer && s_cfg.perspective_correct_textures);
@@ -665,7 +691,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_chunks = 72u;
+    uint32_t max_chunks = 56u;
     if (count > max_chunks) return;
 
     uint32_t seen_bits[16];
@@ -860,6 +886,8 @@ PSX_MOD_CONSTRUCTOR(r4_register_widescreen_plugin) {
         "sces-01706.widescreen", r4_on_vblank);
     (void)psx_mod_register_function_entry_plugin(
         "sces-01706.widescreen", 0x80033BE4u, r4_on_driving_tick);
+    (void)psx_mod_register_instruction_plugin(
+        "sces-01706.widescreen", 0x80029740u, 0x3C02800Fu, r4_on_live_car_poll);
     (void)psx_mod_register_session_reset_plugin(
         "sces-01706.widescreen", r4_core_state_reset);
     (void)psx_mod_register_savestate_plugin(

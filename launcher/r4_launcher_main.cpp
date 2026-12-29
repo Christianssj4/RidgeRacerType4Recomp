@@ -246,7 +246,7 @@ static void SyncSettingsToml(const json11::Json& cfg) {
        << "window_width = " << win_w << "\n"
        << "fast_boot = " << (fast_boot ? "true" : "false") << "\n"
        << "fullscreen = " << fullscreen << "\n"
-       << "render_thread = false\n"
+       << "render_thread = true\n"
        << "present_thread = false\n"
        << "frame_generation = false\n"
        << "vsync = \"" << vsync << "\"\n"
@@ -273,7 +273,7 @@ static void SyncSettingsToml(const json11::Json& cfg) {
        << "supersample = 1\n"
        << "geometry_correction = " << (native_pc ? "true" : "false") << "\n"
        << "perspective_texturing = " << ((native_pc && persp_tex) ? "true" : "false") << "\n"
-       << "pgxp_cpu_mode = " << (native_pc ? "true" : "false") << "\n"
+       << "pgxp_cpu_mode = false\n"
        << "pgxp_preserve_projection = " << (native_pc ? "true" : "false") << "\n"
        << "pgxp_color_correction = " << (native_pc ? "true" : "false") << "\n"
        << "pgxp_seam = \"" << (native_pc ? "fine" : "off") << "\"\n\n"
@@ -413,10 +413,38 @@ static void PollAndPushController(bool force) {
     }
 }
 
-static std::wstring FindDiscCuePath() {
-    if (!g_app.disc_cue_path.empty()) {
-        fs::path saved = Utf8ToWide(g_app.disc_cue_path);
-        if (fs::exists(saved)) return saved.wstring();
+static bool ContainsInsensitive(const std::string& hay, const char* needle) {
+    if (!needle || !needle[0]) return false;
+    std::string h = hay;
+    std::string n = needle;
+    for (char& c : h) c = (char)tolower((unsigned char)c);
+    for (char& c : n) c = (char)tolower((unsigned char)c);
+    return h.find(n) != std::string::npos;
+}
+
+static bool IsNTSCUsaDisc(const fs::path& p) {
+    std::string name_u8 = WideToUtf8(p.filename().wstring());
+    if (ContainsInsensitive(name_u8, "SLUS") || ContainsInsensitive(name_u8, "(USA)")) {
+        return true;
+    }
+    if (_wcsicmp(p.extension().c_str(), L".cue") == 0) {
+        std::string cue_txt = ReadFileUtf8(p);
+        if (ContainsInsensitive(cue_txt, "SLUS") || ContainsInsensitive(cue_txt, "(USA)")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::wstring FindBestSces01706Cue() {
+    const fs::path candidates[3] = {
+        g_app.exe_dir / L"disc" / L"Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue",
+        g_app.project_root / L"disc" / L"Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue",
+        fs::path(L"F:/Users/DESKTOP-SIMKNUR/giochi emulatore/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It)/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It)/Ridge Racer Type 4 (Europe) (En,Fr,De,Es,It).cue")
+    };
+    for (const auto& c : candidates) {
+        std::error_code ec;
+        if (fs::exists(c, ec)) return c.wstring();
     }
     const fs::path search_dirs[2] = { g_app.exe_dir / L"disc", g_app.project_root / L"disc" };
     for (const auto& dir : search_dirs) {
@@ -425,12 +453,26 @@ static std::wstring FindDiscCuePath() {
         for (const auto& entry : fs::directory_iterator(dir, ec)) {
             if (!entry.is_regular_file(ec)) continue;
             auto ext = entry.path().extension().wstring();
-            if (_wcsicmp(ext.c_str(), L".cue") == 0) {
+            if (_wcsicmp(ext.c_str(), L".cue") == 0 && !IsNTSCUsaDisc(entry.path())) {
                 return entry.path().wstring();
             }
         }
     }
     return {};
+}
+
+static std::wstring FindDiscCuePath() {
+    if (!g_app.disc_cue_path.empty()) {
+        fs::path saved = Utf8ToWide(g_app.disc_cue_path);
+        if (fs::exists(saved)) {
+            if (IsNTSCUsaDisc(saved)) {
+                std::wstring sces = FindBestSces01706Cue();
+                if (!sces.empty()) return sces;
+            }
+            return saved.wstring();
+        }
+    }
+    return FindBestSces01706Cue();
 }
 
 static std::wstring PromptForDiscCue(HWND owner) {
@@ -571,10 +613,34 @@ static void HandleWebMessage(const std::wstring& json_w) {
     } else if (action == "browse_disc") {
         std::wstring picked = PromptForDiscCue(g_app.hwnd);
         if (!picked.empty()) {
-            g_app.disc_cue_path = ForwardSlashes(fs::path(picked));
+            fs::path picked_path(picked);
+            bool ntsc_selected = IsNTSCUsaDisc(picked_path);
+            std::wstring effective = picked;
+            if (ntsc_selected) {
+                std::wstring sces = FindBestSces01706Cue();
+                if (!sces.empty()) effective = sces;
+            }
+            g_app.disc_cue_path = ForwardSlashes(fs::path(effective));
             json11::Json cfg = LoadCarsRemapJson();
+            if (ntsc_selected) {
+                json11::Json::object root_obj = cfg.is_object() ? cfg.object_items() : DefaultCarsRemapJson().object_items();
+                json11::Json::object rend_obj = root_obj["renderer"].is_object()
+                    ? root_obj["renderer"].object_items() : json11::Json::object{};
+                rend_obj["ntsc_60fps_it_text"] = true;
+                root_obj["renderer"] = rend_obj;
+                cfg = json11::Json(root_obj);
+            }
             SaveCarsRemapConfig(cfg);
             PushDiscAndReadiness();
+            if (ntsc_selected) {
+                PostJsonToWeb(json11::Json::object{
+                    {"action", "launch_status"},
+                    {"payload", json11::Json::object{
+                        {"ok", true},
+                        {"message", "Rilevata copia NTSC: timing 60 FPS attivo con testi IT da SCES-01706"}
+                    }}
+                });
+            }
         }
     } else if (action == "open_saves_folder") {
         fs::path saves_dir = g_app.exe_dir / L"saves";

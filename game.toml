@@ -39,6 +39,7 @@ mod_function_entry_funcs = [
   "0x80060C70",
 ]
 mod_instruction_sites = [
+  "0x80029740",
   "0x80033EB4",
   "0x80060D04",
 ]
@@ -53,6 +54,7 @@ overlay_cache = true
 idle_skip = true
 idle_skip_store_counters = true
 idle_skip_store_counter_sites = ["0x8008B2F4", "0x8008B33C"]
+idle_skip_poll_sites = ["0x8001E7D0"]
 
 [timing]
 guest_cycle_scale = 2
@@ -61,7 +63,7 @@ guest_cycle_scale_gated = true
 
 [video]
 renderer = "opengl"
-render_thread = false
+render_thread = true
 window_width = 1920
 aspect_ratio = "4:3"
 vsync = "immediate"
@@ -78,7 +80,7 @@ fmv_filter = "bicubic"
 fmv_chroma_smoothing = true
 geometry_correction = true
 perspective_texturing = true
-pgxp_cpu_mode = true
+pgxp_cpu_mode = false
 pgxp_preserve_projection = true
 pgxp_color_correction = true
 pgxp_seam = "fine"
