@@ -43,10 +43,22 @@ using CreateCoreWebView2EnvWithOptionsFn = HRESULT(STDAPICALLTYPE*)(
     ICoreWebView2EnvironmentOptions* environmentOptions,
     ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* environmentCreatedHandler);
 
+struct PadInfo {
+    int index = 0;
+    SDL_JoystickID id = 0;
+    std::string guid;
+    std::string name;
+    std::string kind = "hid";
+    bool is_gamepad = false;
+};
+
 struct PadStatus {
     bool connected = false;
+    int count = 0;
     std::string name = "Nessun controller";
     std::string kind = "none";
+    std::string detail = "Nessun controller rilevato";
+    std::vector<PadInfo> devices;
 };
 
 struct LauncherApp {
@@ -74,6 +86,7 @@ struct LauncherApp {
     bool self_test = false;
     std::wstring self_test_png;
     bool self_test_triggered = false;
+    bool dump_controllers = false;
 };
 
 static LauncherApp g_app;
@@ -215,6 +228,8 @@ static std::string PrettyJson(const json11::Json& j, int indent = 0) {
     return j.dump();
 }
 
+static std::vector<PadInfo> DetectControllers();
+
 static void SyncSettingsToml(const json11::Json& cfg) {
     const bool native_pc = cfg["renderer"]["native_pc_renderer"].is_bool()
         ? cfg["renderer"]["native_pc_renderer"].bool_value() : true;
@@ -226,11 +241,49 @@ static void SyncSettingsToml(const json11::Json& cfg) {
     const std::string vsync = sys["vsync"].is_string() ? sys["vsync"].string_value() : "immediate";
     const std::string int_res = sys["internal_resolution"].is_string() ? sys["internal_resolution"].string_value() : "4x";
     const std::string tex_filter = sys["texture_filtering"].is_string() ? sys["texture_filtering"].string_value() : "xbr";
+    const std::string tex_lod = sys["texture_lod"].is_string() ? sys["texture_lod"].string_value() : "off";
+    const int aniso = sys["anisotropic_filtering"].is_number() ? sys["anisotropic_filtering"].int_value() : 8;
+    const std::string aa_mode = sys["antialiasing_mode"].is_string() ? sys["antialiasing_mode"].string_value() : "off";
+    const std::string upscaler = sys["upscaler"].is_string() ? sys["upscaler"].string_value() : "off";
+    const std::string dithering = sys["dithering"].is_string() ? sys["dithering"].string_value() : "fine";
+    const std::string crt_filter = sys["crt_filter"].is_string() ? sys["crt_filter"].string_value() : "raw";
+    const bool scanlines = sys["scanlines"].is_bool() ? sys["scanlines"].bool_value() : false;
+    const std::string fmv_filter = sys["fmv_filter"].is_string() ? sys["fmv_filter"].string_value() : "bicubic";
+    const std::string pgxp_seam = sys["pgxp_seam"].is_string() ? sys["pgxp_seam"].string_value() : (native_pc ? "fine" : "off");
     const bool fast_boot = sys["fast_boot"].is_bool() ? sys["fast_boot"].bool_value() : true;
     const int volume = sys["volume"].is_number() ? sys["volume"].int_value() : 100;
-    const std::string pad_mode = sys["pad_mode"].is_string() ? sys["pad_mode"].string_value() : "analog";
-    const int deadzone_pct = sys["deadzone_pct"].is_number() ? sys["deadzone_pct"].int_value() : 10;
-    const int deadzone_raw = (int)((deadzone_pct * 32767 + 50) / 100);
+    const bool spu_hq = sys["spu_hq"].is_bool() ? sys["spu_hq"].bool_value() : true;
+    const int buffer_ms = sys["buffer_ms"].is_number() ? sys["buffer_ms"].int_value() : 45;
+    const bool mc1 = sys["memcard1"].is_bool() ? sys["memcard1"].bool_value() : true;
+    const bool mc2 = sys["memcard2"].is_bool() ? sys["memcard2"].bool_value() : true;
+    const bool rewind_on = sys["rewind"].is_bool() ? sys["rewind"].bool_value() : false;
+    const int ff_speed = sys["fast_forward_speed"].is_number() ? sys["fast_forward_speed"].int_value() : 3;
+
+    const std::string p1_mode = sys["p1_mode"].is_string() ? sys["p1_mode"].string_value()
+        : (sys["pad_mode"].is_string() ? sys["pad_mode"].string_value() : "analog");
+    const std::string p2_mode = sys["p2_mode"].is_string() ? sys["p2_mode"].string_value() : p1_mode;
+    const int p1_dz_pct = sys["p1_deadzone_pct"].is_number() ? sys["p1_deadzone_pct"].int_value()
+        : (sys["deadzone_pct"].is_number() ? sys["deadzone_pct"].int_value() : 10);
+    const int p2_dz_pct = sys["p2_deadzone_pct"].is_number() ? sys["p2_deadzone_pct"].int_value() : p1_dz_pct;
+    const int p1_dz_raw = (int)((p1_dz_pct * 32767 + 50) / 100);
+    const int p2_dz_raw = (int)((p2_dz_pct * 32767 + 50) / 100);
+    const bool rumble_on = sys["rumble"].is_bool() ? sys["rumble"].bool_value() : true;
+
+    std::string p1_dev = sys["p1_device"].is_string() ? sys["p1_device"].string_value() : "auto";
+    std::string p2_dev = sys["p2_device"].is_string() ? sys["p2_device"].string_value() : "auto";
+    const auto pads = DetectControllers();
+    if (p1_dev == "auto") {
+        p1_dev = !pads.empty() ? (pads[0].guid.empty() ? "gamepad" : pads[0].guid) : "keyboard";
+    }
+    if (p2_dev == "auto") {
+        if (pads.size() >= 2) {
+            p2_dev = pads[1].guid.empty() ? "gamepad" : pads[1].guid;
+        } else if (pads.size() == 1 && p1_dev == "keyboard") {
+            p2_dev = pads[0].guid.empty() ? "gamepad" : pads[0].guid;
+        } else {
+            p2_dev = "none";
+        }
+    }
 
     const std::string saves_dir = ForwardSlashes(g_app.exe_dir / L"saves");
     const std::string card1 = ForwardSlashes(g_app.exe_dir / L"saves" / L"card1.mcd");
@@ -255,19 +308,20 @@ static void SyncSettingsToml(const json11::Json& cfg) {
        << "base_aspect = \"16:9\"\n"
        << "aspect_ratio = \"4:3\"\n"
        << "internal_resolution = \"" << int_res << "\"\n"
-       << "antialiasing_mode = \"off\"\n"
+       << "antialiasing_mode = \"" << aa_mode << "\"\n"
+       << "upscaler = \"" << upscaler << "\"\n"
        << "bloom = 0\n"
        << "post_shader = \"\"\n"
        << "fmv_chroma_smoothing = true\n"
-       << "texture_lod = \"mipmap\"\n"
-       << "anisotropic_filtering = 8\n"
+       << "texture_lod = \"" << tex_lod << "\"\n"
+       << "anisotropic_filtering = " << aniso << "\n"
        << "accurate_blending = true\n"
-       << "dithering = \"fine\"\n"
-       << "crt_filter = \"raw\"\n"
-       << "scanlines = false\n"
+       << "dithering = \"" << dithering << "\"\n"
+       << "crt_filter = \"" << crt_filter << "\"\n"
+       << "scanlines = " << (scanlines ? "true" : "false") << "\n"
        << "antialiasing = true\n"
        << "texture_filtering = \"" << tex_filter << "\"\n"
-       << "fmv_filter = \"bicubic\"\n"
+       << "fmv_filter = \"" << fmv_filter << "\"\n"
        << "dynamic_resolution = false\n"
        << "dynamic_resolution_min = \"2x\"\n"
        << "supersample = 1\n"
@@ -276,9 +330,14 @@ static void SyncSettingsToml(const json11::Json& cfg) {
        << "pgxp_cpu_mode = false\n"
        << "pgxp_preserve_projection = " << (native_pc ? "true" : "false") << "\n"
        << "pgxp_color_correction = " << (native_pc ? "true" : "false") << "\n"
-       << "pgxp_seam = \"" << (native_pc ? "fine" : "off") << "\"\n\n"
+       << "pgxp_seam = \"" << pgxp_seam << "\"\n\n"
        << "[audio]\n"
-       << "volume = " << volume << "\n\n"
+       << "volume = " << volume << "\n"
+       << "spu_hq = " << (spu_hq ? "true" : "false") << "\n"
+       << "buffer_ms = " << buffer_ms << "\n\n"
+       << "[assist]\n"
+       << "rewind = " << (rewind_on ? "true" : "false") << "\n"
+       << "fast_forward_speed = " << ff_speed << "\n\n"
        << "[launcher]\n"
        << "skip_launcher = false\n\n";
     if (!disc_fwd.empty()) {
@@ -288,16 +347,19 @@ static void SyncSettingsToml(const json11::Json& cfg) {
        << "dir = \"" << saves_dir << "\"\n"
        << "card1 = \"" << card1 << "\"\n"
        << "card2 = \"" << card2 << "\"\n"
-       << "enable1 = true\n"
-       << "enable2 = true\n\n"
+       << "enable1 = " << (mc1 ? "true" : "false") << "\n"
+       << "enable2 = " << (mc2 ? "true" : "false") << "\n\n"
        << "[controller]\n"
-       << "p1_mode = \"" << pad_mode << "\"\n"
-       << "p1_deadzone = " << deadzone_raw << "\n"
-       << "p2_mode = \"" << pad_mode << "\"\n"
-       << "p2_deadzone = " << deadzone_raw << "\n"
-       << "multitap = true\n"
-       << "multitap_analog = true\n"
-       << "deadzone = " << deadzone_raw << "\n\n"
+       << "p1_device = \"" << p1_dev << "\"\n"
+       << "p1_mode = \"" << p1_mode << "\"\n"
+       << "p1_deadzone = " << p1_dz_raw << "\n"
+       << "p2_device = \"" << p2_dev << "\"\n"
+       << "p2_mode = \"" << p2_mode << "\"\n"
+       << "p2_deadzone = " << p2_dz_raw << "\n"
+       << "rumble = " << (rumble_on ? "true" : "false") << "\n"
+       << "multitap = false\n"
+       << "multitap_analog = false\n"
+       << "deadzone = " << p1_dz_raw << "\n\n"
        << "[localization]\n"
        << "language = \"it\"\n";
 
@@ -361,54 +423,103 @@ static void PostJsonToWeb(const json11::Json& msg) {
     g_app.webview->PostWebMessageAsJson(w.c_str());
 }
 
-static PadStatus DetectController() {
+static std::vector<PadInfo> DetectControllers() {
     SDL_PumpEvents();
     SDL_UpdateJoysticks();
 
     int count = 0;
     SDL_JoystickID* ids = SDL_GetJoysticks(&count);
-    PadStatus st;
+    std::vector<PadInfo> list;
     if (ids && count > 0) {
-        SDL_JoystickID id = ids[0];
-        Uint16 vid = SDL_GetJoystickVendorForID(id);
-        Uint16 pid = SDL_GetJoystickProductForID(id);
-        SDL_GamepadType gtype = SDL_GetGamepadTypeForID(id);
-        const char* raw_name = SDL_GetJoystickNameForID(id);
+        for (int i = 0; i < count; ++i) {
+            SDL_JoystickID id = ids[i];
+            Uint16 vid = SDL_GetJoystickVendorForID(id);
+            Uint16 pid = SDL_GetJoystickProductForID(id);
+            SDL_GamepadType gtype = SDL_GetGamepadTypeForID(id);
+            const char* raw_name = SDL_GetJoystickNameForID(id);
+            SDL_GUID guid = SDL_GetJoystickGUIDForID(id);
+            char guid_str[40] = {};
+            SDL_GUIDToString(guid, guid_str, sizeof(guid_str));
 
-        st.connected = true;
-        if (vid == 0x054C && (pid == 0x0CE6 || pid == 0x0DF2 || gtype == SDL_GAMEPAD_TYPE_PS5)) {
-            st.name = "DualSense HID";
-            st.kind = "dualsense";
-        } else if (vid == 0x054C || gtype == SDL_GAMEPAD_TYPE_PS4 || gtype == SDL_GAMEPAD_TYPE_PS3) {
-            st.name = "DualShock HID";
-            st.kind = "dualshock";
-        } else if (gtype == SDL_GAMEPAD_TYPE_XBOXONE || gtype == SDL_GAMEPAD_TYPE_XBOX360 || vid == 0x045E) {
-            st.name = "Xbox / XInput";
-            st.kind = "xinput";
-        } else if (raw_name && raw_name[0]) {
-            st.name = raw_name;
-            if (st.name.size() > 26) st.name = st.name.substr(0, 24) + "..";
-            st.kind = "hid";
-        } else {
-            st.name = "Controller HID";
-            st.kind = "hid";
+            PadInfo info;
+            info.index = i;
+            info.id = id;
+            info.guid = guid_str;
+            info.is_gamepad = SDL_IsGamepad(id);
+
+            if (vid == 0x054C && (pid == 0x0CE6 || pid == 0x0DF2 || gtype == SDL_GAMEPAD_TYPE_PS5)) {
+                info.name = "DualSense HID";
+                info.kind = "dualsense";
+            } else if (vid == 0x054C || gtype == SDL_GAMEPAD_TYPE_PS4 || gtype == SDL_GAMEPAD_TYPE_PS3) {
+                info.name = "DualShock HID";
+                info.kind = "dualshock";
+            } else if (gtype == SDL_GAMEPAD_TYPE_XBOXONE || gtype == SDL_GAMEPAD_TYPE_XBOX360 || vid == 0x045E || vid == 0x20D6) {
+                info.name = (raw_name && raw_name[0]) ? std::string(raw_name) : "Xbox / XInput";
+                if (info.name.size() > 28) info.name = info.name.substr(0, 26) + "..";
+                info.kind = "xinput";
+            } else if (raw_name && raw_name[0]) {
+                info.name = raw_name;
+                if (info.name.size() > 28) info.name = info.name.substr(0, 26) + "..";
+                info.kind = "hid";
+            } else {
+                info.name = "Controller HID";
+                info.kind = "hid";
+            }
+            list.push_back(std::move(info));
         }
     }
     if (ids) SDL_free(ids);
+    return list;
+}
+
+static PadStatus DetectController() {
+    PadStatus st;
+    st.devices = DetectControllers();
+    st.count = (int)st.devices.size();
+    if (st.count > 0) {
+        st.connected = true;
+        st.kind = st.devices[0].kind;
+        if (st.count == 1) {
+            st.name = st.devices[0].name;
+            st.detail = "P1: " + st.devices[0].name + " (Collegato)";
+        } else {
+            st.name = std::to_string(st.count) + " Controller (2P Pronto)";
+            st.detail = "P1: " + st.devices[0].name + " | P2: " + st.devices[1].name;
+        }
+    }
     return st;
+}
+
+static json11::Json PadStatusToJson(const PadStatus& st) {
+    json11::Json::array arr;
+    for (const auto& d : st.devices) {
+        arr.push_back(json11::Json::object{
+            {"index", d.index},
+            {"guid", d.guid},
+            {"name", d.name},
+            {"kind", d.kind},
+            {"is_gamepad", d.is_gamepad}
+        });
+    }
+    return json11::Json::object{
+        {"connected", st.connected},
+        {"count", st.count},
+        {"name", st.name},
+        {"kind", st.kind},
+        {"detail", st.detail},
+        {"devices", arr}
+    };
 }
 
 static void PollAndPushController(bool force) {
     PadStatus cur = DetectController();
-    if (force || cur.connected != g_app.pad.connected || cur.name != g_app.pad.name) {
+    bool changed = force || cur.connected != g_app.pad.connected ||
+                   cur.count != g_app.pad.count || cur.detail != g_app.pad.detail;
+    if (changed) {
         g_app.pad = cur;
         PostJsonToWeb(json11::Json::object{
             {"action", "controller_update"},
-            {"payload", json11::Json::object{
-                {"connected", g_app.pad.connected},
-                {"name", g_app.pad.name},
-                {"kind", g_app.pad.kind}
-            }}
+            {"payload", PadStatusToJson(g_app.pad)}
         });
     }
 }
@@ -497,13 +608,22 @@ static std::wstring PromptForDiscCue(HWND owner) {
     return {};
 }
 
+static fs::path FindRuntimeExe() {
+    fs::path p1 = g_app.exe_dir / L"engine" / L"Ridge_Racer_Type_4__Europe_.exe";
+    std::error_code ec;
+    if (fs::exists(p1, ec)) return p1;
+    fs::path p2 = g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe";
+    if (fs::exists(p2, ec)) return p2;
+    return {};
+}
+
 static void PushDiscAndReadiness() {
     std::wstring cue = FindDiscCuePath();
     if (!cue.empty() && g_app.disc_cue_path.empty()) {
         g_app.disc_cue_path = ForwardSlashes(fs::path(cue));
     }
     const bool disc_valid = !cue.empty() && fs::exists(fs::path(cue));
-    const bool exe_found = fs::exists(g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe");
+    const bool exe_found = !FindRuntimeExe().empty();
     PostJsonToWeb(json11::Json::object{
         {"action", "disc_status"},
         {"payload", json11::Json::object{
@@ -517,13 +637,13 @@ static void PushDiscAndReadiness() {
 static void LaunchRecompProcess(const json11::Json& cfg) {
     SaveCarsRemapConfig(cfg);
 
-    fs::path game_exe = g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe";
-    if (!fs::exists(game_exe)) {
+    fs::path game_exe = FindRuntimeExe();
+    if (game_exe.empty()) {
         PostJsonToWeb(json11::Json::object{
             {"action", "launch_status"},
             {"payload", json11::Json::object{
                 {"ok", false},
-                {"message", "Eseguibile Ridge_Racer_Type_4__Europe_.exe non trovato"}
+                {"message", "Eseguibile engine/Ridge_Racer_Type_4__Europe_.exe non trovato"}
             }}
         });
         return;
@@ -588,7 +708,7 @@ static void HandleWebMessage(const std::wstring& json_w) {
             g_app.disc_cue_path = ForwardSlashes(fs::path(cue));
         }
         const bool disc_valid = !cue.empty() && fs::exists(fs::path(cue));
-        const bool exe_found = fs::exists(g_app.exe_dir / L"Ridge_Racer_Type_4__Europe_.exe");
+        const bool exe_found = !FindRuntimeExe().empty();
         g_app.pad = DetectController();
         PostJsonToWeb(json11::Json::object{
             {"action", "init_state"},
@@ -599,11 +719,7 @@ static void HandleWebMessage(const std::wstring& json_w) {
                     {"valid", disc_valid},
                     {"path", disc_valid ? ForwardSlashes(fs::path(cue)) : ""}
                 }},
-                {"controller", json11::Json::object{
-                    {"connected", g_app.pad.connected},
-                    {"name", g_app.pad.name},
-                    {"kind", g_app.pad.kind}
-                }}
+                {"controller", PadStatusToJson(g_app.pad)}
             }}
         });
         if (g_app.self_test && !g_app.self_test_triggered) {
@@ -647,6 +763,23 @@ static void HandleWebMessage(const std::wstring& json_w) {
         std::error_code ec;
         fs::create_directories(saves_dir, ec);
         ShellExecuteW(g_app.hwnd, L"open", saves_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (action == "open_mods_folder") {
+        fs::path mods_dir = g_app.exe_dir / L"mods";
+        std::error_code ec;
+        fs::create_directories(mods_dir, ec);
+        ShellExecuteW(g_app.hwnd, L"open", mods_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (action == "open_keybinds_ini") {
+        fs::path kb_path = g_app.exe_dir / L"keybinds.ini";
+        if (!fs::exists(kb_path)) {
+            (void)WriteFileAtomicUtf8(kb_path, "# psxrecomp keybinds.ini\n");
+        }
+        ShellExecuteW(g_app.hwnd, L"open", kb_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (action == "open_input_ini") {
+        fs::path in_path = g_app.exe_dir / L"input.ini";
+        if (!fs::exists(in_path)) {
+            (void)WriteFileAtomicUtf8(in_path, "# psxrecomp input.ini\n");
+        }
+        ShellExecuteW(g_app.hwnd, L"open", in_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     } else if (action == "refresh_controllers") {
         PollAndPushController(true);
     } else if (action == "save_config") {
@@ -920,17 +1053,34 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) {
-        for (int i = 1; i + 1 < argc; ++i) {
-            if (wcscmp(argv[i], L"--self-test") == 0) {
+        for (int i = 1; i < argc; ++i) {
+            if (wcscmp(argv[i], L"--self-test") == 0 && i + 1 < argc) {
                 g_app.self_test = true;
                 g_app.self_test_png = argv[i + 1];
+                ++i;
+            } else if (wcscmp(argv[i], L"--dump-controllers") == 0) {
+                g_app.dump_controllers = true;
             }
         }
         LocalFree(argv);
     }
 
     InitPaths();
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "1");
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT_CORRELATE_XINPUT, "0");
     SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+
+    if (g_app.dump_controllers) {
+        PadStatus st = DetectController();
+        std::printf("%s\n", PadStatusToJson(st).dump().c_str());
+        std::fflush(stdout);
+        SDL_Quit();
+        CoUninitialize();
+        return 0;
+    }
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);

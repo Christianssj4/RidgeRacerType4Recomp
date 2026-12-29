@@ -6,6 +6,11 @@ include("${PSXRECOMP_ROOT}/cmake/PsxTitle.cmake")
 psxrecomp_add_title()
 
 if(WIN32)
+    if(TARGET psx-runtime)
+        set_target_properties(psx-runtime PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/engine"
+        )
+    endif()
     find_package(SDL3 REQUIRED)
     add_executable(R4_Launcher WIN32
         launcher/r4_launcher_main.cpp

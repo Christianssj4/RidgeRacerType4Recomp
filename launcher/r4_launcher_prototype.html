@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>R4 RECOMP v0.2.0 — PC Native Launcher</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,600;0,700;1,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
       /* Default Theme: Pac Racing Club (Giallo/Arancio R4) */
@@ -770,10 +767,10 @@
               </div>
               <select class="r4-select" id="cfg-win-width" onchange="syncConfig()">
                 <option value="1280">1280×720 HD</option>
-                <option value="1920" selected>1920×1080 Full HD</option>
-                <option value="2560">2560×1440 2K QHD</option>
-                <option value="3440">3440×1440 21:9 Ultrawide</option>
-                <option value="3840">3840×2160 4K / 32:9</option>
+                <option value="1920" selected>1920×1080 Full HD (16:9)</option>
+                <option value="2560">2560×1440 2K QHD (16:9)</option>
+                <option value="3440">3440×1440 Ultrawide (21:9)</option>
+                <option value="3840">3840×1080 / 3840×2160 (32:9 / 4K)</option>
               </select>
             </div>
             <div class="setting-row r4-cut-sm">
@@ -856,6 +853,67 @@
             </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
+                <h3>Filtro Mipmap / LOD Strada (<code>texture_lod</code>)</h3>
+                <p>Off evita le linee nere a distanza sulla strada causate dal bleed dell'atlante VRAM PS1.</p>
+              </div>
+              <select class="r4-select" id="cfg-tex-lod" onchange="syncConfig()">
+                <option value="off" selected>Off — Anti-Linee Nere (Consigliato)</option>
+                <option value="mipmap">Mipmap Emulato</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Filtro Anisotropico</h3>
+                <p>Nitidezza delle superfici stradali viste ad angolo radente.</p>
+              </div>
+              <select class="r4-select" id="cfg-aniso" onchange="syncConfig()">
+                <option value="1">1× (Off)</option>
+                <option value="4">4×</option>
+                <option value="8" selected>8× — Consigliato</option>
+                <option value="16">16× — Massimo</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Anti-Aliasing &amp; Upscaler</h3>
+                <p>FXAA attenua le scalettature; AMD FSR 1.0 aumenta la nitidezza su schermi 2K/4K.</p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <select class="r4-select" id="cfg-aa-mode" style="min-width:120px" onchange="syncConfig()">
+                  <option value="off" selected>AA: Off</option>
+                  <option value="fxaa">AA: FXAA</option>
+                </select>
+                <select class="r4-select" id="cfg-upscaler" style="min-width:130px" onchange="syncConfig()">
+                  <option value="off" selected>FSR: Off</option>
+                  <option value="fsr1">AMD FSR 1.0</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Dithering, Filtro CRT &amp; Cucitura PGXP</h3>
+                <p>Controllo dithering 24-bit, filtro schermo CRT/Trinitron e cucitura poligoni 3D.</p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <select class="r4-select" id="cfg-dithering" style="min-width:110px" onchange="syncConfig()">
+                  <option value="fine" selected>Dither: Fine</option>
+                  <option value="console">Console PS1</option>
+                  <option value="off">Off</option>
+                </select>
+                <select class="r4-select" id="cfg-crt" style="min-width:115px" onchange="syncConfig()">
+                  <option value="raw" selected>Raw Nitido</option>
+                  <option value="crt">CRT</option>
+                  <option value="trinitron">Trinitron</option>
+                </select>
+                <select class="r4-select" id="cfg-pgxp-seam" style="min-width:105px" onchange="syncConfig()">
+                  <option value="fine" selected>Seam: Fine</option>
+                  <option value="wide">Wide</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
                 <h3>Contatore FPS su Schermo</h3>
                 <p>Mostra gli FPS in tempo reale nell'angolo in alto a sinistra.</p>
               </div>
@@ -900,20 +958,57 @@
             </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
-                <h3>Dispositivi Rilevati</h3>
+                <h3>Dispositivi Rilevati (P1 &amp; P2)</h3>
                 <p id="ctrl-detected-label">Nessun controller rilevato</p>
               </div>
-              <button class="r4-action-btn r4-cut-sm" onclick="postBridge('refresh_controllers')">RICARICA PAD</button>
+              <div style="display:flex; gap:8px; flex-shrink:0;">
+                <button class="r4-action-btn r4-cut-sm" onclick="postBridge('refresh_controllers')">RICARICA PAD</button>
+                <button class="r4-action-btn r4-cut-sm" onclick="postBridge('open_keybinds_ini')">TASTIERA (.INI)</button>
+                <button class="r4-action-btn r4-cut-sm" onclick="postBridge('open_input_ini')">PAD (.INI)</button>
+              </div>
             </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
-                <h3>Modalità Input Pad</h3>
-                <p>Analogico / DualShock consigliato per sterzo progressivo.</p>
+                <h3>Porta 1 (Giocatore 1) — Dispositivo &amp; Modalità</h3>
+                <p>Assegna il controller principale o la tastiera alla Porta 1.</p>
               </div>
-              <select class="r4-select" id="cfg-pad-mode" onchange="syncConfig()">
-                <option value="analog">Analogico / DualShock</option>
-                <option value="digital">Digitale Classico PS1</option>
-              </select>
+              <div style="display:flex; gap:8px;">
+                <select class="r4-select" id="cfg-p1-device" style="min-width:170px" onchange="syncConfig()">
+                  <option value="auto" selected>Auto (1° Controller)</option>
+                  <option value="gamepad">Qualsiasi Gamepad</option>
+                  <option value="keyboard">Tastiera</option>
+                  <option value="none">Disconnesso</option>
+                </select>
+                <select class="r4-select" id="cfg-pad-mode" style="min-width:140px" onchange="syncConfig()">
+                  <option value="analog" selected>Analogico DS</option>
+                  <option value="digital">Digitale PS1</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Porta 2 (Giocatore 2 — VS Battle)</h3>
+                <p>Assegna il 2° controller per giocare in 2 giocatori a schermo condiviso.</p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <select class="r4-select" id="cfg-p2-device" style="min-width:170px" onchange="syncConfig()">
+                  <option value="auto" selected>Auto (2° Controller)</option>
+                  <option value="gamepad">Qualsiasi Gamepad</option>
+                  <option value="keyboard">Tastiera P2</option>
+                  <option value="none">Disconnesso</option>
+                </select>
+                <select class="r4-select" id="cfg-p2-mode" style="min-width:140px" onchange="syncConfig()">
+                  <option value="analog" selected>Analogico DS</option>
+                  <option value="digital">Digitale PS1</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Vibrazione Controller (Rumble)</h3>
+                <p>Abilita il feedback di vibrazione su DualSense, DualShock e controller Xbox.</p>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-rumble" checked onchange="syncConfig()"><span class="slider"></span></label>
             </div>
             <div class="setting-row r4-cut-sm">
               <div class="setting-info">
@@ -942,6 +1037,44 @@
               <div class="range-wrap">
                 <input type="range" id="cfg-volume" min="0" max="100" value="100" oninput="syncConfig()">
                 <span class="range-val" id="val-volume">100%</span>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Lingua Messaggi in Gioco (<code>Message:</code>)</h3>
+                <p>Imposta automaticamente la lingua dei testi di Ridge Racer Type 4 all'avvio.</p>
+              </div>
+              <select class="r4-select" id="cfg-in-game-lang" onchange="syncConfig()">
+                <option value="it" selected>Italiano (Predefinito)</option>
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="es">Español</option>
+              </select>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Audio SPU Alta Qualità &amp; Buffer</h3>
+                <p>Interpolazione audio SPU migliorata e latenza buffer in millisecondi.</p>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center;">
+                <label class="switch"><input type="checkbox" id="cfg-spu-hq" checked onchange="syncConfig()"><span class="slider"></span></label>
+                <select class="r4-select" id="cfg-buffer-ms" style="min-width:120px" onchange="syncConfig()">
+                  <option value="30">30 ms (Bassa)</option>
+                  <option value="45" selected>45 ms (Bilanciata)</option>
+                  <option value="80">80 ms (Stabile)</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row r4-cut-sm">
+              <div class="setting-info">
+                <h3>Memory Card Slot 1 &amp; 2 (<code>saves/</code>)</h3>
+                <p>Abilita o disabilita le Memory Card virtuali PS1.</p>
+              </div>
+              <div style="display:flex; gap:14px; align-items:center;">
+                <label style="font-size:12px; display:flex; align-items:center; gap:6px;"><input type="checkbox" id="cfg-mc1" checked onchange="syncConfig()"> Slot 1</label>
+                <label style="font-size:12px; display:flex; align-items:center; gap:6px;"><input type="checkbox" id="cfg-mc2" checked onchange="syncConfig()"> Slot 2</label>
+                <button class="r4-action-btn r4-cut-sm" onclick="postBridge('open_saves_folder')">APRI SAVES</button>
               </div>
             </div>
             <div class="setting-row r4-cut-sm">
@@ -1045,6 +1178,7 @@
           native_pc_renderer: nativeRender,
           perspective_correct_textures: nativeRender,
           ntsc_60fps_it_text: extraFields.ntsc_60fps_it_text,
+          in_game_language: document.getElementById('cfg-in-game-lang').value,
           ultrawide_anchor: document.getElementById('cfg-uw-anchor').checked,
           safe_margin_px: parseInt(document.getElementById('cfg-safe-margin').value, 10),
           splitscreen_cam_distance: extraFields.splitscreen_cam_distance,
@@ -1072,13 +1206,29 @@
           vsync: document.getElementById('cfg-vsync').value,
           hd_textures: document.getElementById('cfg-hd-tex').checked,
           texture_filtering: document.getElementById('cfg-tex-filter').value,
+          texture_lod: document.getElementById('cfg-tex-lod').value,
+          anisotropic_filtering: parseInt(document.getElementById('cfg-aniso').value, 10),
+          antialiasing_mode: document.getElementById('cfg-aa-mode').value,
+          upscaler: document.getElementById('cfg-upscaler').value,
+          dithering: document.getElementById('cfg-dithering').value,
+          crt_filter: document.getElementById('cfg-crt').value,
+          pgxp_seam: document.getElementById('cfg-pgxp-seam').value,
           draw_distance: document.getElementById('cfg-draw-dist').value,
           chase_camera: document.getElementById('cfg-chase-cam').value,
           fps_osd: document.getElementById('cfg-fps-osd').checked,
           fast_boot: document.getElementById('cfg-fast-boot').checked,
+          p1_device: document.getElementById('cfg-p1-device').value,
+          p2_device: document.getElementById('cfg-p2-device').value,
           pad_mode: document.getElementById('cfg-pad-mode').value,
+          p1_mode: document.getElementById('cfg-pad-mode').value,
+          p2_mode: document.getElementById('cfg-p2-mode').value,
+          rumble: document.getElementById('cfg-rumble').checked,
           deadzone_pct: parseInt(document.getElementById('cfg-deadzone').value, 10),
-          volume: parseInt(document.getElementById('cfg-volume').value, 10)
+          volume: parseInt(document.getElementById('cfg-volume').value, 10),
+          spu_hq: document.getElementById('cfg-spu-hq').checked,
+          buffer_ms: parseInt(document.getElementById('cfg-buffer-ms').value, 10),
+          memcard1: document.getElementById('cfg-mc1').checked,
+          memcard2: document.getElementById('cfg-mc2').checked
         }
       };
     }

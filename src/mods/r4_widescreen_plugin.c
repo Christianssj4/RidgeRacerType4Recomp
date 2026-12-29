@@ -46,11 +46,26 @@ static void r4_seed_default_settings_if_missing(void) {
     if (!slash) return;
     slash[1] = L'\0';
 
-    static const wchar_t kSettingsName[] = L"settings.toml";
-    if ((size_t)(slash + 1 - exe_path) + (sizeof(kSettingsName) / sizeof(wchar_t)) >= MAX_PATH) {
-        return;
+    /* If running from <root>\engine\Ridge_Racer_Type_4__Europe_.exe, resolve
+     * settings.toml at <root>\settings.toml when R4_Launcher.exe is present. */
+    size_t dir_len = (size_t)(slash + 1 - exe_path);
+    if (dir_len >= 8) {
+        wchar_t parent_launcher[MAX_PATH];
+        _snwprintf(parent_launcher, MAX_PATH, L"%ls..\\R4_Launcher.exe", exe_path);
+        parent_launcher[MAX_PATH - 1] = L'\0';
+        if (GetFileAttributesW(parent_launcher) != INVALID_FILE_ATTRIBUTES) {
+            _snwprintf(exe_path + dir_len, MAX_PATH - dir_len, L"..\\settings.toml");
+            exe_path[MAX_PATH - 1] = L'\0';
+        } else {
+            static const wchar_t kSettingsName[] = L"settings.toml";
+            if (dir_len + (sizeof(kSettingsName) / sizeof(wchar_t)) >= MAX_PATH) return;
+            wcscat(exe_path, kSettingsName);
+        }
+    } else {
+        static const wchar_t kSettingsName[] = L"settings.toml";
+        if (dir_len + (sizeof(kSettingsName) / sizeof(wchar_t)) >= MAX_PATH) return;
+        wcscat(exe_path, kSettingsName);
     }
-    wcscat(exe_path, kSettingsName);
 
     DWORD attrs = GetFileAttributesW(exe_path);
     if (attrs != INVALID_FILE_ATTRIBUTES) {
@@ -80,7 +95,7 @@ static void r4_seed_default_settings_if_missing(void) {
         "bloom = 0\n"
         "post_shader = \"\"\n"
         "fmv_chroma_smoothing = true\n"
-        "texture_lod = \"mipmap\"\n"
+        "texture_lod = \"off\"\n"
         "anisotropic_filtering = 8\n"
         "accurate_blending = true\n"
         "dithering = \"fine\"\n"
@@ -129,6 +144,7 @@ typedef struct R4RemapConfig {
     int fix_gp_cross_circle;
     int parallel_l2_r2_triggers;
     int window_width;
+    int in_game_language; /* 0=EN, 1=FR, 2=DE, 3=ES, 4=IT, -1=no override */
 } R4RemapConfig;
 
 static R4RemapConfig s_cfg = {
@@ -141,8 +157,11 @@ static R4RemapConfig s_cfg = {
     68,   /* split_cam_fov */
     1,    /* fix_gp_cross_circle */
     1,    /* parallel_l2_r2_triggers */
-    1920  /* window_width */
+    1920, /* window_width */
+    4     /* in_game_language: 4 = Italian */
 };
+
+static int s_lang_seeded = 0;
 
 static uint64_t s_cfg_last_mtime = 0;
 static uint32_t s_cfg_poll_tick = 0;
@@ -210,16 +229,18 @@ static void r4_reload_remap_config(int force) {
     if (!slash) return;
     slash[1] = L'\0';
 
-    wchar_t cand[2][MAX_PATH];
-    _snwprintf(cand[0], MAX_PATH, L"%lsmods\\cars_remap.json", exe_dir);
+    wchar_t cand[3][MAX_PATH];
+    _snwprintf(cand[0], MAX_PATH, L"%ls..\\mods\\cars_remap.json", exe_dir);
     cand[0][MAX_PATH - 1] = L'\0';
-    _snwprintf(cand[1], MAX_PATH, L"%ls..\\..\\mods\\cars_remap.json", exe_dir);
+    _snwprintf(cand[1], MAX_PATH, L"%lsmods\\cars_remap.json", exe_dir);
     cand[1][MAX_PATH - 1] = L'\0';
+    _snwprintf(cand[2], MAX_PATH, L"%ls..\\..\\mods\\cars_remap.json", exe_dir);
+    cand[2][MAX_PATH - 1] = L'\0';
 
     const wchar_t *chosen = NULL;
     WIN32_FILE_ATTRIBUTE_DATA fad;
     uint64_t mtime = 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         if (GetFileAttributesExW(cand[i], GetFileExInfoStandard, &fad) &&
             !(fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
             chosen = cand[i];
@@ -256,6 +277,24 @@ static void r4_reload_remap_config(int force) {
     s_cfg.parallel_l2_r2_triggers = r4_json_get_bool(buf, "parallel_l2_r2_triggers", 1);
     s_cfg.window_width = r4_json_get_int(buf, "window_width", 1920);
     if (s_cfg.window_width < 320) s_cfg.window_width = 1920;
+
+    int prev_lang = s_cfg.in_game_language;
+    const char *lv = r4_json_find_key(buf, "in_game_language");
+    if (lv) {
+        if (strncmp(lv, "\"it\"", 4) == 0) s_cfg.in_game_language = 4;
+        else if (strncmp(lv, "\"en\"", 4) == 0) s_cfg.in_game_language = 0;
+        else if (strncmp(lv, "\"fr\"", 4) == 0) s_cfg.in_game_language = 1;
+        else if (strncmp(lv, "\"de\"", 4) == 0) s_cfg.in_game_language = 2;
+        else if (strncmp(lv, "\"es\"", 4) == 0) s_cfg.in_game_language = 3;
+        else if (strncmp(lv, "\"auto\"", 6) == 0) s_cfg.in_game_language = -1;
+        else {
+            int nlang = r4_json_get_int(buf, "in_game_language", 4);
+            s_cfg.in_game_language = (nlang >= -1 && nlang <= 4) ? nlang : 4;
+        }
+    }
+    if (s_cfg.in_game_language != prev_lang) {
+        s_lang_seeded = 0;
+    }
 
     r4_apply_remap_config();
 #else
@@ -339,16 +378,16 @@ static const PsxMenuProvider s_r4_menu_provider = {
 /* ---- Shared Race State Globals (SCES_017.06) ----------------------------- */
 /* Race struct at 0x800AC650:
  *   +136 (0x800AC6D8): active race frame clock (stops when paused / in menus)
- *   +144 (0x800AC6E0): pause flag (0 = active driving, 1 = Start pause menu)
  *   0x800AC5D8: SetupViewport mode (0 = 1P, 1 = mirror, 2 = 2P Top, 3 = 2P Bottom)
  *   0x800AD504: input mode (1 = live player race, 2 = replay/demo)
+ *   0x800AD564: in-game Message language (0=EN, 1=FR, 2=DE, 3=ES, 4=IT)
  *   0x800FF6B0: race phase (1..3 = countdown & active racing, 4+ = post-finish)
  *   0x800F2F78: per-player keybind struct (stride 48 bytes; +4 Accel, +6 Brake)
  */
 #define R4_ADDR_VIEWPORT_MODE 0x800AC5D8u
 #define R4_ADDR_RACE_CLOCK    0x800AC6D8u
-#define R4_ADDR_PAUSE_FLAG    0x800AC6E0u
 #define R4_ADDR_INPUT_MODE    0x800AD504u
+#define R4_ADDR_MSG_LANG      0x800AD564u
 #define R4_ADDR_RACE_PHASE    0x800FF6B0u
 #define R4_ADDR_STATE_MAJOR   0x800F4C6Au
 #define R4_ADDR_STATE_MINOR   0x800F3A26u
@@ -415,6 +454,14 @@ static void r4_on_vblank(void) {
         s_dd_is_split_screen = 0;
     }
 
+    /* Seed default in-game "Message:" language once guest boot init completes. */
+    if (!s_lang_seeded &&
+        s_cfg.in_game_language >= 0 && s_cfg.in_game_language <= 4 &&
+        psx_mod_read_half(R4_ADDR_STATE_MAJOR) == 1u) {
+        psx_mod_write_word(R4_ADDR_MSG_LANG, (uint32_t)s_cfg.in_game_language);
+        s_lang_seeded = 1;
+    }
+
     r4_apply_splitscreen_fov_to_ram();
 
     /* Defensive reset: cycle-scale gate must never stay open outside 0x80060C70..0x80060D04. */
@@ -440,7 +487,6 @@ static int r4_is_driving_minor_state(uint16_t minor) {
 static int r4_is_live_player_driving(void) {
     if (psx_mod_read_half(R4_ADDR_STATE_MAJOR) != 1u) return 0;
     if (!r4_is_driving_minor_state(psx_mod_read_half(R4_ADDR_STATE_MINOR))) return 0;
-    if (psx_mod_read_word(R4_ADDR_PAUSE_FLAG) != 0u) return 0;
     if (psx_mod_read_word(R4_ADDR_INPUT_MODE) == 2u) return 0;
     if ((int16_t)psx_mod_read_half(R4_ADDR_RACE_MODE) == 4) return 0;
     uint32_t phase = psx_mod_read_word(R4_ADDR_RACE_PHASE);
@@ -525,6 +571,7 @@ static void r4_core_state_reset(void) {
     s_prev_race_clock = 0;
     s_gcs_gate_open = 0;
     s_dd_is_split_screen = 0;
+    s_lang_seeded = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
     (void)psx_mod_set_pad_transform(0u, &s_r4_pad_transform);
     (void)psx_mod_set_pad_transform(1u, &s_r4_pad_transform);
@@ -579,6 +626,7 @@ typedef struct R4PvsCacheSlot {
     uint32_t cur_pvs;
     uint32_t chunk_base;
     uint32_t num_cells;
+    uint32_t max_chunks;
     int dd_level;
     uint32_t last_use;
     uint32_t count;
@@ -587,10 +635,12 @@ typedef struct R4PvsCacheSlot {
 
 static R4PvsCacheSlot s_pvs_cache[R4_PVS_CACHE_SLOTS];
 static uint32_t s_pvs_cache_clock = 0u;
+static uint32_t s_mirror_vblank = 0u;
 
 static void r4_dd_reset(void) {
     memset(s_pvs_cache, 0, sizeof(s_pvs_cache));
     s_pvs_cache_clock = 0u;
+    s_mirror_vblank = 0u;
     s_dd_is_split_screen = 0;
     s_gcs_gate_open = 0;
     psx_mod_set_guest_cycle_scale_gate(0);
@@ -634,17 +684,21 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     (void)address;
     if (!cpu) return;
 
-    /* Rear-view mirror pass sets 0x1F80005C to -1 (0xFFFF). Skip expansion there. */
-    int16_t lod_dist = (int16_t)psx_mod_read_half(R4_ADDR_LOD_CUTOFF);
-    if (lod_dist < 0) return;
+    /* Give 2x guest CPU headroom strictly inside 0x80060C70..0x80060D04
+     * (3D chunk transform/OT submission) for 1P GP 8-car, mirror, and 2P. */
+    r4_set_gcs_gate(1);
 
     uint32_t vp_mode = psx_mod_read_word(R4_ADDR_VIEWPORT_MODE);
+    int16_t lod_dist = (int16_t)psx_mod_read_half(R4_ADDR_LOD_CUTOFF);
+
+    /* Rear-view mirror pass (vp_mode == 1 or lod_dist < 0): skip PVS expansion. */
+    if (lod_dist < 0 || vp_mode == 1u) {
+        s_mirror_vblank = s_vblank_tick;
+        return;
+    }
+
     int is_split = (vp_mode >= 2u && vp_mode <= 5u) ? 1 : 0;
     s_dd_is_split_screen = is_split;
-
-    /* Scope 2x guest cycle scale strictly to 2P split-screen chunk rendering
-     * (0x80060C70..0x80060D04). 1-Player stays 100% at faithful 1x clock. */
-    r4_set_gcs_gate(is_split ? 1 : 0);
 
     /* In 2P Split-Screen, keep clean native visibility list + OT clamps without
      * PVS chunk expansion so both viewports run at full speed with zero artifacts. */
@@ -669,6 +723,10 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     if (num_cells == 0u || num_cells > 1024u) return;
     if (!r4_is_kseg0_ram(pvs_table) || !r4_is_kseg0_ram(chunk_base)) return;
 
+    int mirror_active = (s_mirror_vblank == s_vblank_tick) ? 1 : 0;
+    int is_gp = (psx_mod_read_half(R4_ADDR_RACE_MODE) == 0u) ? 1 : 0;
+    uint32_t max_chunks = mirror_active ? (is_gp ? 38u : 44u) : (is_gp ? 48u : 56u);
+
     if (cur_pvs != 0u) {
         for (int s = 0; s < R4_PVS_CACHE_SLOTS; ++s) {
             R4PvsCacheSlot *slot = &s_pvs_cache[s];
@@ -676,6 +734,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
                 slot->cur_pvs == cur_pvs &&
                 slot->chunk_base == chunk_base &&
                 slot->num_cells == num_cells &&
+                slot->max_chunks == max_chunks &&
                 slot->dd_level == s_dd_level) {
                 slot->last_use = ++s_pvs_cache_clock;
                 if (slot->count > count) {
@@ -689,7 +748,6 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
         }
     }
 
-    uint32_t max_chunks = 56u;
     if (count > max_chunks) return;
 
     uint32_t seen_bits[16];
@@ -725,7 +783,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     }
 
     uint32_t max_radius = 6u;
-    static const int8_t kPass0Octs[3] = {0, 1, -1};
+    static const int8_t kPass0Octs[5] = {0, 1, -1, 2, -2};
 
     for (uint32_t d = 0u; d <= max_radius && count < max_chunks; ++d) {
         uint32_t cells[2];
@@ -739,9 +797,10 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
             }
         }
 
+        int n_octs = (d <= 2u) ? 5 : 3;
         for (uint32_t ci = 0u; ci < n_cells && count < max_chunks; ++ci) {
             uint32_t cell = cells[ci];
-            for (int oi = 0; oi < 3 && count < max_chunks; ++oi) {
+            for (int oi = 0; oi < n_octs && count < max_chunks; ++oi) {
                 uint32_t oct = (cur_oct + (uint32_t)kPass0Octs[oi]) & 7u;
                 uint32_t pvs_entry = psx_mod_read_word(pvs_table + 4u * (cell * 8u + oct));
                 if (!r4_is_kseg0_ram(pvs_entry)) continue;
@@ -789,6 +848,7 @@ static void r4_on_render_chunks(struct CPUState *cpu, uint32_t address) {
     dst->cur_pvs = cur_pvs;
     dst->chunk_base = chunk_base;
     dst->num_cells = num_cells;
+    dst->max_chunks = max_chunks;
     dst->dd_level = s_dd_level;
     dst->last_use = ++s_pvs_cache_clock;
     dst->count = count;
@@ -844,7 +904,15 @@ static void r4_on_chase_cam_z(struct CPUState *cpu, uint32_t address) {
     uint32_t vp_mode = psx_mod_read_word(R4_ADDR_VIEWPORT_MODE);
     if (vp_mode == 2u || vp_mode == 3u) {
         /* 2-Player Horizontal Split-Screen: frame full car cleanly inside 128px pane. */
-        r4_apply_splitscreen_fov_to_ram();
+        /* Seed default in-game "Message:" language once guest boot init completes. */
+    if (!s_lang_seeded &&
+        s_cfg.in_game_language >= 0 && s_cfg.in_game_language <= 4 &&
+        psx_mod_read_half(R4_ADDR_STATE_MAJOR) == 1u) {
+        psx_mod_write_word(R4_ADDR_MSG_LANG, (uint32_t)s_cfg.in_game_language);
+        s_lang_seeded = 1;
+    }
+
+    r4_apply_splitscreen_fov_to_ram();
         int32_t split_z = (int32_t)lround(720.0 * s_cfg.split_cam_dist);
         cpu->gpr[2] = (uint32_t)split_z;
         uint32_t y_addr = cpu->gpr[29] + 82u;
