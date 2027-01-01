@@ -1,4 +1,4 @@
-# Ridge Racer Type 4 (Europe) — Port PC Nativo v0.2.0 (SCES-01706)
+# Ridge Racer Type 4 (Europe) — Port PC Nativo v0.2.1 (SCES-01706)
 
 <a href="https://recomplauncher.com/game/ridgeracertype4recomp-2"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -8,9 +8,9 @@ Ricompilazione statica nativa per PC basata su `psxrecomp`, preconfigurata per u
 
 > **Versione classica `v0.1.5`:** la release precedente **`v0.1.5`** rimane sempre disponibile e scaricabile nella sezione **Releases** di GitHub per chi preferisce la versione precedente.
 
-## Avvio rapido (`v0.2.0`)
+## Avvio rapido (`v0.2.1`)
 
-1. Estrai l'archivio `Ridge_Racer_Type_4__Europe_-v0.2.0-windows-x64.zip` in una cartella a tua scelta (oppure installa direttamente tramite **RecompLauncher**).
+1. Estrai l'archivio `Ridge_Racer_Type_4__Europe_-v0.2.1-windows-x64.zip` in una cartella a tua scelta (oppure installa direttamente tramite **RecompLauncher**).
 2. Avvia **`R4_Launcher.exe`** (unico eseguibile nella cartella principale; il runtime si trova in `engine/`).
 3. Il launcher è già preconfigurato in **italiano** con le impostazioni consigliate:
    - **Schermo**: Finestra senza bordi `1920×1080` (`16:9`), `4x` risoluzione interna, `FXAA` + `AMD FSR 1.0`, `xBR`, `texture_lod = off` (zero linee nere sulla strada), anisotropico `8x`, `FPS` su schermo attivi e `Message: Italian` automatico in gioco.

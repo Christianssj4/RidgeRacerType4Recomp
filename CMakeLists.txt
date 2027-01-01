@@ -25,6 +25,9 @@ if(WIN32)
         SDL3::SDL3
         ole32 oleaut32 uuid shlwapi comdlg32 gdi32 user32 shell32
     )
+    if(MINGW)
+        target_link_options(R4_Launcher PRIVATE -static -static-libgcc -static-libstdc++)
+    endif()
     add_custom_command(TARGET R4_Launcher POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/bin/x64/WebView2Loader.dll"

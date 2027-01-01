@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>R4 RECOMP v0.2.0 — PC Native Launcher</title>
+  <title>R4 RECOMP v0.2.1 — PC Native Launcher</title>
   <style>
     :root {
       /* Default Theme: Pac Racing Club (Giallo/Arancio R4) */
@@ -593,7 +593,7 @@
       <div class="brand">
         <span class="brand-stripe"></span>
         <span>RIDGE RACER TYPE 4 — PC RECOMP LAUNCHER</span>
-        <span class="ver-pill r4-cut-sm">v0.2.0</span>
+        <span class="ver-pill r4-cut-sm">v0.2.1</span>
       </div>
       <div class="win-controls">
         <button class="win-btn" title="Riduci a icona" onclick="postBridge('window_minimize')">—</button>
@@ -637,7 +637,7 @@
         <!-- 01 HOME -->
         <section class="tab-pane active" id="tab-home">
           <div class="hero r4-cut">
-            <div class="hero-tag">Major Update v0.2.0 • Isolato da v0.1.5</div>
+            <div class="hero-tag">Hotfix v0.2.1 • Isolato da v0.1.5</div>
             <h1>Pronto per scendere in pista.</h1>
             <p>Renderer nativo PC, fix Ultrawide e Split-Screen, controlli moderni con supporto DualSense e gestione completa di auto crossover e soundtrack in tempo reale.</p>
           </div>
@@ -1172,7 +1172,7 @@
     function buildConfigObject() {
       const nativeRender = document.getElementById('cfg-native-render').checked;
       return {
-        version: "0.2.0",
+        version: "0.2.1",
         launcher_theme: currentTheme,
         renderer: {
           native_pc_renderer: nativeRender,
@@ -1393,7 +1393,7 @@
       const cfg = buildConfigObject();
       postBridge('launch_recomp', cfg);
       const syncText = document.getElementById('sync-text');
-      syncText.innerHTML = '<strong style="color:var(--accent)">Avvio R4 Recomp v0.2.0 in corso...</strong>';
+      syncText.innerHTML = '<strong style="color:var(--accent)">Avvio R4 Recomp v0.2.1 in corso...</strong>';
     }
 
     if (window.chrome && window.chrome.webview) {

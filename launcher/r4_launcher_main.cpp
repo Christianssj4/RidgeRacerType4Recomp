@@ -155,7 +155,7 @@ static std::string FormatLocalTimeHHMMSS() {
 
 static json11::Json DefaultCarsRemapJson() {
     return json11::Json::object{
-        {"version", "0.2.0"},
+        {"version", "0.2.1"},
         {"launcher_theme", "pac"},
         {"renderer", json11::Json::object{
             {"native_pc_renderer", true},
@@ -357,7 +357,7 @@ static void SyncSettingsToml(const json11::Json& cfg) {
     for (char& ch : disc_fwd) if (ch == '\\') ch = '/';
 
     std::ostringstream os;
-    os << "# psxrecomp - impostazioni Ridge Racer Type 4 (Europe) v0.2.0\n"
+    os << "# psxrecomp - impostazioni Ridge Racer Type 4 (Europe) v0.2.1\n"
        << "settings_format = 2\n\n"
        << "[video]\n"
        << "renderer = \"opengl\"\n"
@@ -467,7 +467,7 @@ static void SyncModsStateToml(const json11::Json& cfg) {
 
 static bool SaveCarsRemapConfig(const json11::Json& payload) {
     json11::Json::object obj = payload.is_object() ? payload.object_items() : DefaultCarsRemapJson().object_items();
-    obj["version"] = "0.2.0";
+    obj["version"] = "0.2.1";
     if (!g_app.disc_cue_path.empty()) {
         obj["disc_cue_path"] = g_app.disc_cue_path;
     }
@@ -1329,7 +1329,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     g_app.hwnd = CreateWindowExW(
         0,
         wc.lpszClassName,
-        L"Ridge Racer Type 4 — PC Recomp Launcher v0.2.0",
+        L"Ridge Racer Type 4 — PC Recomp Launcher v0.2.1",
         WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN,
         x, y, w, h,
         nullptr, nullptr, hInstance, nullptr);

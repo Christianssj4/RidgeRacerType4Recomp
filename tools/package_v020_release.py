@@ -4,6 +4,9 @@
 import hashlib
 import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
 import zipfile
 
@@ -11,6 +14,18 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_REL = ROOT / "build" / "release"
 OUT_DIR = Path(os.environ.get("R4_RELEASE_OUT", r"F:\Temp\release_out"))
+
+WINDOWS_SYSTEM_DLL_PREFIXES = (
+    "api-ms-win-",
+    "ext-ms-win-",
+)
+WINDOWS_SYSTEM_DLLS = {
+    "advapi32.dll", "bcrypt.dll", "comdlg32.dll", "d2d1.dll", "dbghelp.dll",
+    "dwrite.dll", "gdi32.dll", "imm32.dll", "kernel32.dll", "msvcrt.dll",
+    "ntdll.dll", "ole32.dll", "oleaut32.dll", "opengl32.dll", "setupapi.dll",
+    "shell32.dll", "shlwapi.dll", "ucrtbase.dll", "user32.dll", "version.dll",
+    "winmm.dll", "ws2_32.dll",
+}
 
 FORBIDDEN_EXACT = {
     "settings.toml",
@@ -46,8 +61,26 @@ def add_tree(zf: zipfile.ZipFile, src_dir: Path, dst_prefix: str, seen: set[str]
         add_file(zf, p, arc, seen)
 
 
+def verify_pe_imports(exe_path: Path) -> None:
+    objdump = shutil.which("llvm-objdump") or r"C:\Users\Administrator\.local\share\retcomm\toolchains\cmake-clang-v1\latest\bin\llvm-objdump.exe"
+    if not objdump or not Path(objdump).is_file():
+        print(f"WARN: llvm-objdump not found, skipping DLL audit for {exe_path.name}")
+        return
+    out = subprocess.check_output([objdump, "-p", str(exe_path)], text=True, errors="ignore")
+    dlls = [m.group(1).strip() for m in re.finditer(r"DLL Name:\s*(\S+)", out)]
+    non_std = [
+        d for d in dlls
+        if d.lower() not in WINDOWS_SYSTEM_DLLS
+        and not d.lower().startswith(WINDOWS_SYSTEM_DLL_PREFIXES)
+    ]
+    assert not non_std, f"{exe_path.name} imports non-standard Windows DLL(s): {non_std}"
+    print(f"DLL audit OK ({exe_path.name}): {len(dlls)} system DLLs, 0 non-standard DLLs")
+
+
 def main() -> int:
     ver = read_version()
+    verify_pe_imports(BUILD_REL / "R4_Launcher.exe")
+    verify_pe_imports(BUILD_REL / "engine" / "Ridge_Racer_Type_4__Europe_.exe")
     zip_name = f"Ridge_Racer_Type_4__Europe_-v{ver}-windows-x64.zip"
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     zip_path = OUT_DIR / zip_name

@@ -1,4 +1,4 @@
-Ridge Racer Type 4 (Europe) — Port PC Nativo v0.2.0 (SCES-01706)
+Ridge Racer Type 4 (Europe) — Port PC Nativo v0.2.1 (SCES-01706)
 =====================================================================
 
 AVVIO RAPIDO:
